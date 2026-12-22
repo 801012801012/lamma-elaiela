@@ -180,7 +180,7 @@
       S.surprises = p.list; if (L.renderSurprises) L.renderSurprises(); if (L.renderHome) L.renderHome(); flash('المفاجآت');
       if (S.view !== 'surprise' && L.markTab) L.markTab('surprise');
     } else if (p.t === 'members' && Array.isArray(p.list)) {
-      S.members = p.list; if (L.renderHome) L.renderHome(); renderChat();
+      S.members = p.list; if (L.refreshAdmin) L.refreshAdmin(); if (L.renderHome) L.renderHome(); renderChat();
     } else if (p.t === 'stickers' && Array.isArray(p.list)) {
       S.stickers = p.list;
     } else if (p.t === 'removed' && p.id) {
@@ -196,7 +196,8 @@
     } else if (p.t === 'groups' && Array.isArray(p.list)) {
       S.groups = p.list; if (L.renderGroups) L.renderGroups(); renderChat(); flash('المجموعات');
     } else if (p.t === 'theme' && p.theme) {
-      if (L.applyTheme) L.applyTheme(p.theme);
+      S.cfg = S.cfg || {}; S.cfg.theme = p.theme;
+      if (L.refreshTheme) L.refreshTheme();
       flash('ثيم العيلة');
     } else if (p.t === 'hi' && p.id) {
       S.online.set(p.id, { name: p.name, ts: Date.now() });
@@ -933,10 +934,13 @@
 
   /* ---------- settings ---------- */
   function settingsSheet() {
-    var cur = document.documentElement.getAttribute('data-skin') || 'light';
+    var cur = myThemePref();
     var me = S.members.filter(function (m) { return m.id === S.me.id; })[0] || {};
     openSheet('<h2>الإعدادات</h2><p class="sub">لمة العيلة — مكاننا الخاص</p>' +
-      '<div class="theme-row">' + THEME_ORDER.map(function (k) {
+      '<p class="sec-lbl">ثيمي أنا</p>' +
+      '<div class="theme-row">' +
+      '<button class="theme-dot' + (cur === 'family' ? ' on' : '') + '" type="button" data-theme-pick="family">زي العيلة</button>' +
+      THEME_ORDER.map(function (k) {
         return '<button class="theme-dot' + (cur === k ? ' on' : '') + '" type="button" data-theme-pick="' + k + '">' + THEME_NAMES[k] + '</button>';
       }).join('') + '</div>' +
       '<label class="field"><span>اسمك</span><input id="setName" value="' + esc(S.me.name) + '" maxlength="24"></label>' +
@@ -950,7 +954,7 @@
       '<button class="ghost-btn" id="setNotif" type="button">شغّل إشعارات الرسائل</button>' +
       '<button class="ghost-btn" id="setOut" type="button">اطلع من الجهاز ده</button>');
     $$('#sheetBody [data-theme-pick]').forEach(function (b) {
-      b.onclick = function () { applyTheme(b.dataset.themePick); settingsSheet(); };
+      b.onclick = function () { store.set('myTheme', b.dataset.themePick); refreshTheme(); settingsSheet(); };
     });
     $('#setSave').onclick = function () {
       var n = $('#setName').value.trim();
@@ -962,7 +966,12 @@
     else {
       $('#adminBtn').onclick = function () {
         var code = ($('#adminCode').value || '').trim();
-        if (code === '801012') { S.isAdmin = true; store.set('admin', true); closeSheet(); settingsSheet(); toast('أهلاً يا مشرف 👑'); }
+        if (code === '801012') {
+          S.isAdmin = true; store.set('admin', true);
+          var meM = S.members.filter(function (m) { return m.id === S.me.id; })[0];
+          if (meM) { meM.admin = true; saveMembers(); }
+          closeSheet(); settingsSheet(); toast('أهلاً يا مشرف 👑 — الصلاحية اتحفظت على حسابك');
+        }
         else toast('الكود غلط');
       };
     }
@@ -987,8 +996,8 @@
     $$('#sheetBody [data-family-theme]').forEach(function (b) {
       b.onclick = async function () {
         var th = b.dataset.familyTheme;
-        applyTheme(th);
         S.cfg = S.cfg || {}; S.cfg.theme = th;
+        refreshTheme();
         try { await kvPut(K.cfg, S.cfg); } catch (e) {}
         publish({ t: 'theme', theme: th });
         closeSheet(); toast('ثيم العيلة اتغير للكل 👑');
@@ -996,34 +1005,88 @@
     });
   }
 
+  function myGroups() {
+    return S.groups.filter(function (g) {
+      if (S.isAdmin) return true;
+      if (g.admin === S.me.id) return true;
+      if (!g.members || !g.members.length) return true;
+      return g.members.indexOf(S.me.id) >= 0;
+    });
+  }
+  function groupAdmin(g) {
+    return g && (g.admin === S.me.id || S.isAdmin);
+  }
   function renderGroups() {
     var bar = $('#groupBar');
     if (!bar) return;
-    var gs = [{ id: 'all', name: 'العيلة', pic: null }].concat(S.groups);
+    var gs = [{ id: 'all', name: 'العيلة', pic: null }].concat(myGroups());
+    var curG = S.groups.filter(function (g) { return g.id === S.curGroup; })[0];
     bar.innerHTML = gs.map(function (g) {
       var on = (S.curGroup || 'all') === g.id;
       return '<button class="gchip' + (on ? ' on' : '') + '" type="button" data-group="' + esc(g.id) + '">' +
         (g.pic ? '<img data-media="' + esc(g.pic) + '" alt="">' : '') + esc(g.name) + '</button>';
-    }).join('') + '<button class="gchip" type="button" id="newGroupChip">＋ مجموعة</button>';
+    }).join('') + (groupAdmin(curG) ? '<button class="gchip" type="button" id="groupCfgChip">⚙ ' + esc(curG.name) + '</button>' : '') +
+      '<button class="gchip" type="button" id="newGroupChip">＋ مجموعة</button>';
     hydrate(bar);
   }
 
+  function membersPicker(selected) {
+    return '<div class="mem-pick">' + S.members.filter(function (m) { return m.id !== S.me.id; }).map(function (m) {
+      var on = selected && selected.indexOf(m.id) >= 0;
+      return '<label class="mem-item"><input type="checkbox" data-pick="' + esc(m.id) + '"' + (on ? ' checked' : '') + '>' +
+        '<span class="adm-av" style="background:' + colorFor(m.name) + '">' + L.avInner(m.id, m.name) + '</span>' +
+        '<span>' + esc(m.name) + '</span></label>';
+    }).join('') + '</div>';
+  }
+  function pickedMembers() {
+    return $$('#sheetBody [data-pick]').filter(function (i) { return i.checked; }).map(function (i) { return i.dataset.pick; });
+  }
+
   function createGroupSheet() {
-    openSheet('<h2>مجموعة جديدة</h2><p class="sub">مجموعة لحاجة معينة في العيلة، وأنت مشرفها.</p>' +
+    openSheet('<h2>مجموعة جديدة</h2><p class="sub">اختار الأعضاء، وإنت هتبقى مشرف المجموعة.</p>' +
       '<label class="field"><span>اسم المجموعة</span><input id="grpName" placeholder="مثال: تجهيزات الفرح" maxlength="40"></label>' +
       '<button class="ghost-btn" id="grpPic" type="button">' + (S.pendingGroupPic ? 'الصورة اتاختارت ✓ — غيّرها' : 'اختار صورة للمجموعة') + '</button>' +
+      '<p class="sec-lbl" style="margin-top:14px">الأعضاء</p>' + membersPicker([]) +
       '<button class="primary-btn" id="grpSave" type="button" style="margin-top:12px">اعمل المجموعة</button>');
+    hydrate($('#sheetBody'));
     $('#grpPic').onclick = function () { pickFile('group'); };
     $('#grpSave').onclick = async function () {
       var name = $('#grpName').value.trim();
       if (!name) { toast('اكتب اسم المجموعة'); return; }
-      var g = { id: uid(), name: name, admin: S.me.id, adminName: S.me.name, pic: S.pendingGroupPic || null, created: Date.now() };
+      var g = { id: uid(), name: name, admin: S.me.id, adminName: S.me.name, pic: S.pendingGroupPic || null, members: pickedMembers().concat([S.me.id]), created: Date.now() };
       S.pendingGroupPic = null;
       S.groups.push(g); S.curGroup = g.id;
       renderGroups(); L.renderChat(); closeSheet(); setView('chat');
       try { await kvPut(K.groups, S.groups); } catch (e) { toast('مش عارف أحفظ'); }
       publish({ t: 'groups', list: S.groups });
       toast('المجموعة اتعملت 🎉');
+    };
+  }
+
+  function groupSettingsSheet(g) {
+    if (!g) return;
+    openSheet('<h2>إعدادات المجموعة</h2><p class="sub">إنت مشرف "' + esc(g.name) + '".</p>' +
+      '<label class="field"><span>اسم المجموعة</span><input id="gName" value="' + esc(g.name) + '" maxlength="40"></label>' +
+      '<button class="ghost-btn" id="gPic" type="button">' + (g.pic ? 'تغيير صورة المجموعة' : 'اختار صورة للمجموعة') + '</button>' +
+      '<p class="sec-lbl" style="margin-top:14px">الأعضاء</p>' + membersPicker(g.members || []) +
+      '<button class="primary-btn" id="gSave" type="button" style="margin-top:12px">حفظ</button>' +
+      '<button class="ghost-btn" id="gDel" type="button" style="color:var(--danger)">حذف المجموعة</button>');
+    hydrate($('#sheetBody'));
+    $('#gPic').onclick = function () { pickFile('group', g.id); };
+    $('#gSave').onclick = async function () {
+      g.name = $('#gName').value.trim() || g.name;
+      if (S.pendingGroupPic) { g.pic = S.pendingGroupPic; S.pendingGroupPic = null; }
+      g.members = pickedMembers().concat([g.admin]);
+      try { await kvPut(K.groups, S.groups); } catch (e) {}
+      publish({ t: 'groups', list: S.groups });
+      renderGroups(); closeSheet(); toast('اتحفظ');
+    };
+    $('#gDel').onclick = async function () {
+      S.groups = S.groups.filter(function (x) { return x.id !== g.id; });
+      if (S.curGroup === g.id) S.curGroup = 'all';
+      try { await kvPut(K.groups, S.groups); } catch (e) {}
+      publish({ t: 'groups', list: S.groups });
+      renderGroups(); L.renderChat(); closeSheet(); toast('المجموعة اتحذفت');
     };
   }
 
@@ -1098,6 +1161,7 @@
   /* ---------- files ---------- */
   function pickFile(mode, memId) {
     S.fileMode = mode;
+    if (mode === 'group') S.pendingGroupId = memId || null;
     S.pendingMemId = memId || S.pendingMemId || null;
     var fp = $('#filePicker');
     fp.value = '';
@@ -1143,7 +1207,12 @@
       } else if (mode === 'group') {
         var gg = await prepareImage(files[0], 600);
         var gpid = await putMedia(gg.blob, { w: gg.w, h: gg.h, mime: gg.mime });
-        S.pendingGroupPic = gpid; createGroupSheet();
+        S.pendingGroupPic = gpid;
+        if (S.pendingGroupId) {
+          var g0 = S.groups.filter(function (x) { return x.id === S.pendingGroupId; })[0];
+          if (g0) { g0.pic = gpid; S.pendingGroupPic = null; try { await kvPut(K.groups, S.groups); } catch (e) {} publish({ t: 'groups', list: S.groups }); renderGroups(); }
+          groupSettingsSheet(g0);
+        } else { createGroupSheet(); }
       } else if (mode === 'album') {
         var o2 = await prepareImage(files[0], 1600);
         var id2 = await putMedia(o2.blob, { w: o2.w, h: o2.h, mime: o2.mime });
@@ -1199,7 +1268,21 @@
   }
 
   function toggleTheme() {
-    applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    store.set('myTheme', next);
+    refreshTheme();
+  }
+
+  function familyTheme() { return (S.cfg && S.cfg.theme) || 'light'; }
+  function myThemePref() { return store.get('myTheme', 'family'); }
+  function refreshTheme() {
+    var my = myThemePref();
+    applyTheme(my && my !== 'family' ? my : familyTheme());
+  }
+  function refreshAdmin() {
+    if (!S.me) return;
+    var me = S.members.filter(function (m) { return m.id === S.me.id; })[0];
+    S.isAdmin = !!(me && me.admin) || !!store.get('admin', false);
   }
 
   /* ---------- join ---------- */
@@ -1395,7 +1478,8 @@
     S.stickers = Array.isArray(res[5]) ? res[5] : [];
     S.surprises = Array.isArray(res[6]) ? res[6] : [];
     S.groups = Array.isArray(res[7]) ? res[7] : [];
-    if (S.cfg && S.cfg.theme) applyTheme(S.cfg.theme);
+    refreshAdmin();
+    refreshTheme();
     renderGroups();
     upsertMe(null);
     if (!Array.isArray(res[4]) || !res[4].length) {
@@ -1457,6 +1541,10 @@
 
     $('#groupBar').addEventListener('click', function (e) {
       if (e.target.closest('#newGroupChip')) { createGroupSheet(); return; }
+      if (e.target.closest('#groupCfgChip')) {
+        var cg = S.groups.filter(function (x) { return x.id === S.curGroup; })[0];
+        groupSettingsSheet(cg); return;
+      }
       var c = e.target.closest('[data-group]');
       if (c) { S.curGroup = c.dataset.group; renderGroups(); L.renderChat(true); }
     });
@@ -1515,8 +1603,7 @@
 
   /* ---------- boot ---------- */
   function boot() {
-    var saved = store.get('theme', null);
-    applyTheme(saved || (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+    refreshTheme();
     wire();
     var cw = $('#composerWrap');
     if (cw && S.view !== 'chat') cw.style.display = 'none';
@@ -1526,6 +1613,7 @@
   }
   L.renderMem = renderMem; L.renderHome = renderHome; L.renderOcc = renderOcc;
   L.renderSurprises = renderSurprises; L.renderAlbum = renderAlbum; L.setView = setView; L.markTab = markTab;
+  L.refreshTheme = refreshTheme; L.refreshAdmin = refreshAdmin; L.familyThemeSheet = familyThemeSheet;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
