@@ -853,12 +853,11 @@
 
   /* ---------- settings ---------- */
   function settingsSheet() {
-    var themes = [['light', 'فاتح'], ['dark', 'ليلي'], ['sand', 'رملي'], ['night', 'أزرق']];
-    var cur = document.documentElement.getAttribute('data-theme');
+    var cur = document.documentElement.getAttribute('data-skin') || 'light';
     var me = S.members.filter(function (m) { return m.id === S.me.id; })[0] || {};
     openSheet('<h2>الإعدادات</h2><p class="sub">لمة العيلة — مكاننا الخاص</p>' +
-      '<div class="theme-row">' + themes.map(function (t) {
-        return '<button class="theme-dot' + (cur === t[0] ? ' on' : '') + '" type="button" data-theme-pick="' + t[0] + '">' + t[1] + '</button>';
+      '<div class="theme-row">' + THEME_ORDER.map(function (k) {
+        return '<button class="theme-dot' + (cur === k ? ' on' : '') + '" type="button" data-theme-pick="' + k + '">' + THEME_NAMES[k] + '</button>';
       }).join('') + '</div>' +
       '<label class="field"><span>اسمك</span><input id="setName" value="' + esc(S.me.name) + '" maxlength="24"></label>' +
       '<label class="field"><span>حالتك</span><input id="setStatus" placeholder="مثال: مبسوط، مشغول" maxlength="30" value="' + esc(me.status || '') + '"></label>' +
@@ -866,6 +865,7 @@
       (S.isAdmin
         ? '<button class="ghost-btn" id="setFamilyTheme" type="button">👑 ثيم العيلة للكل</button>'
         : '<label class="field" style="margin-top:16px"><span>كود المشرف</span><input id="adminCode" placeholder="••••••" inputmode="numeric"></label><button class="ghost-btn" id="adminBtn" type="button">تفعيل صلاحية المشرف</button>') +
+      '<button class="ghost-btn" id="setPass" type="button">تغيير الباسورد</button>' +
       '<button class="ghost-btn" id="setLink" type="button">انسخ رابط الدعوة</button>' +
       '<button class="ghost-btn" id="setNotif" type="button">شغّل إشعارات الرسائل</button>' +
       '<button class="ghost-btn" id="setOut" type="button">اطلع من الجهاز ده</button>');
@@ -886,6 +886,7 @@
         else toast('الكود غلط');
       };
     }
+    $('#setPass').onclick = changePassSheet;
     $('#setLink').onclick = function () {
       var url = location.origin + location.pathname;
       if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { toast('الرابط اتنسخ'); }, function () { toast(url); });
@@ -895,14 +896,13 @@
       if (!('Notification' in window)) { toast('المتصفح مش بيدعم الإشعارات'); return; }
       Notification.requestPermission().then(function (p) { toast(p === 'granted' ? 'الإشعارات شغالة' : 'الإشعارات مقفولة من المتصفح'); });
     };
-    $('#setOut').onclick = function () { store.del('me'); store.del('admin'); location.reload(); };
+    $('#setOut').onclick = function () { store.del('session'); store.del('me'); store.del('admin'); location.reload(); };
   }
 
   function familyThemeSheet() {
-    var themes = [['light', 'فاتح'], ['dark', 'ليلي'], ['sand', 'رملي'], ['night', 'أزرق']];
     openSheet('<h2>ثيم العيلة</h2><p class="sub">التغيير ده هيظهر عند كل أفراد العيلة على طول.</p>' +
-      '<div class="theme-row">' + themes.map(function (t) {
-        return '<button class="theme-dot" type="button" data-family-theme="' + t[0] + '">' + t[1] + '</button>';
+      '<div class="theme-row">' + THEME_ORDER.map(function (k) {
+        return '<button class="theme-dot" type="button" data-family-theme="' + k + '">' + THEME_NAMES[k] + '</button>';
       }).join('') + '</div>');
     $$('#sheetBody [data-family-theme]').forEach(function (b) {
       b.onclick = async function () {
@@ -1030,14 +1030,51 @@
   }
 
   /* ---------- theme ---------- */
+  var TH_KEYS = ['bg','bg2','surface','surface2','ink','muted','line','accent','accent2','accentSoft','gold','goldSoft','bubble','bubbleMe','bubbleMeInk'];
+  var THEMES = {
+    light:    ['#FBF7F0','#F3EBDD','#FFFFFF','#F5EDE2','#1B1714','#7D7266','#EBE0D2','#0E6B5A','#0A4F43','#E3F0EC','#B8892B','#F7EEDC','#FFFFFF','#0E6B5A','#FFFFFF'],
+    dark:     ['#0B100F','#111917','#151D1B','#1D2624','#E9F0EC','#93A29B','#243029','#35C6A6','#22A98A','#14312A','#D9A94A','#2A2417','#1A2421','#1C6B59','#F2FFFB'],
+    sand:     ['#F7F0E4','#EFE3D0','#FFFDF8','#F3E8D6','#2A2117','#8A7A63','#E7D8C0','#8A5A2B','#6B431F','#F1E3CB','#B8892B','#F7EEDC','#FFFDF8','#8A5A2B','#FFF9F0'],
+    night:    ['#0A1120','#101A2C','#131E33','#1B2842','#E6EDF8','#93A3BD','#22304A','#5B8DEF','#3F6FD8','#16243D','#E0B25A','#2A2417','#16233A','#2F5FC4','#F3F7FF'],
+    ramadan:  ['#1A0F2B','#241539','#2C1A45','#3A2358','#F3E9FF','#B6A3D6','#452C68','#E9C46A','#C9A227','#3A2358','#E9C46A','#3A2358','#2C1A45','#7B4FB0','#FFF6E5'],
+    eid:      ['#F2FBF6','#E4F4EA','#FFFFFF','#E8F5EC','#12301F','#6E8B79','#D6EBDD','#0F9D58','#0B7C45','#DCF3E5','#C9A227','#FBF3DC','#FFFFFF','#0F9D58','#FFFFFF'],
+    adha:     ['#FFFBF2','#F6EEDD','#FFFFFF','#F7F1E4','#2A2118','#8B7C66','#EADFCB','#1F6F4A','#155235','#E6F2EA','#B8892B','#F9EFD9','#FFFFFF','#1F6F4A','#FFFDF8'],
+    xmas:     ['#0F1A14','#16261D','#1B2E23','#22392C','#F2FBF5','#A8C3B2','#2C4436','#C62828','#A31F1F','#22392C','#E9C46A','#2C4436','#1B2E23','#B3261E','#FFF6F5'],
+    sea:      ['#EFF7FB','#E0EEF6','#FFFFFF','#E7F1F7','#0D2230','#5C7C8F','#D3E4EE','#0B6E8A','#07566B','#DFF0F7','#C08A2E','#F8EEDC','#FFFFFF','#0B6E8A','#FFFFFF'],
+    desert:   ['#FBF1E6','#F4E2CC','#FFFDF9','#F6E7D3','#3A2417','#8E7259','#EDD9C0','#C0632B','#9A4A1D','#F8E5D3','#B8892B','#F9EFD9','#FFFDF9','#C0632B','#FFF8F2'],
+    rose:     ['#FFF5F7','#FCE7EC','#FFFFFF','#FBE9EE','#3A1520','#9B7080','#F3D6DE','#C2185B','#9C1249','#FBE3EA','#B8892B','#FBF0DE','#FFFFFF','#C2185B','#FFF7FA'],
+    mint:     ['#F1FBF6','#E1F5EB','#FFFFFF','#E9F7F0','#0F2A20','#6C8C7C','#D3EDE0','#12A57A','#0C8462','#DFF6EC','#C9A227','#FBF3DC','#FFFFFF','#12A57A','#FFFFFF'],
+    lavender: ['#F7F4FD','#EDE7FA','#FFFFFF','#F1ECFB','#241A3A','#7C6E96','#E0D8F2','#6A4BC4','#543AA3','#EDE7FA','#C9A227','#FBF3DC','#FFFFFF','#6A4BC4','#FFFFFF'],
+    coffee:   ['#F6F0EA','#EBE0D5','#FFFCF8','#F1E7DC','#2B1D14','#8A7461','#E4D5C6','#6F4E37','#553A28','#F0E4D8','#B8892B','#F9EFD9','#FFFCF8','#6F4E37','#FFF8F2'],
+    sunset:   ['#FFF3EA','#FFE3CF','#FFFFFF','#FFEBDC','#3A1D10','#9A6B52','#F8D8C3','#E4572E','#BC3F1C','#FFE6D6','#C9A227','#FBF3DC','#FFFFFF','#E4572E','#FFF8F4'],
+    violet:   ['#120A22','#1A0F30','#20143A','#2A1B4A','#F1E9FF','#A996C9','#33245A','#9B5DE5','#7B3FC4','#2A1B4A','#F2C14E','#2A1B4A','#20143A','#7B3FC4','#FBF6FF'],
+    emerald:  ['#06120E','#0A1A14','#0E241B','#133026','#E8FBF2','#8FBFA8','#1B3B2E','#2ECC8F','#1FA873','#133026','#E9C46A','#1B3B2E','#0E241B','#1FA873','#F2FFFA'],
+    charcoal: ['#121212','#1A1A1A','#1F1F1F','#262626','#F2F2F2','#A0A0A0','#2E2E2E','#FF8A3D','#E06A1F','#262626','#D9A94A','#2E2E2E','#1F1F1F','#E06A1F','#FFF6EF'],
+    winter:   ['#F2F7FC','#E3EEF8','#FFFFFF','#EAF2FA','#122436','#6B8499','#D6E6F3','#3A7CA5','#2C6389','#E4F0F9','#9DB2C6','#EEF4FA','#FFFFFF','#3A7CA5','#FFFFFF'],
+    spring:   ['#F6FBF1','#E8F5DC','#FFFFFF','#EEF8E6','#1B2A12','#6E8A5C','#DCEBCB','#5C9E31','#487D24','#E9F6DE','#C9A227','#FBF3DC','#FFFFFF','#5C9E31','#FFFFFF']
+  };
+  var THEME_NAMES = {
+    light: 'فاتح', dark: 'ليلي', sand: 'رملي', night: 'أزرق ليلي', ramadan: 'رمضان', eid: 'عيد الفطر',
+    adha: 'عيد الأضحى', xmas: 'كريسماس', sea: 'بحر', desert: 'صحراء', rose: 'ورد', mint: 'نعناع',
+    lavender: 'لافندر', coffee: 'قهوة', sunset: 'غروب', violet: 'بنفسجي', emerald: 'زمردي',
+    charcoal: 'فحمي', winter: 'شتاء', spring: 'ربيع'
+  };
+  var THEME_ORDER = ['light','dark','sand','night','ramadan','eid','adha','xmas','sea','desert','rose','mint','lavender','coffee','sunset','violet','emerald','charcoal','winter','spring'];
+
   function applyTheme(t) {
-    document.documentElement.setAttribute('data-theme', t);
+    var v = THEMES[t] || THEMES.light;
+    var root = document.documentElement;
+    root.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+    root.setAttribute('data-skin', t);
+    var map = ['--bg','--bg-2','--surface','--surface-2','--ink','--muted','--line','--accent','--accent-2','--accent-soft','--gold','--gold-soft','--bubble','--bubble-me','--bubble-me-ink'];
+    for (var i = 0; i < map.length; i++) root.style.setProperty(map[i], v[i]);
     var use = $('#themeBtn use');
-    if (use) use.setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon');
+    if (use) use.setAttribute('href', t === 'dark' || t === 'night' || t === 'violet' || t === 'emerald' || t === 'charcoal' || t === 'xmas' || t === 'ramadan' ? '#i-sun' : '#i-moon');
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', t === 'dark' ? '#0B100F' : '#0E6B5A');
+    if (meta) meta.setAttribute('content', v[7]);
     store.set('theme', t);
   }
+
   function toggleTheme() {
     applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   }
@@ -1053,31 +1090,154 @@
     for (var i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
     return Promise.resolve('djb2-' + h.toString(16));
   }
-  function showJoin() {
-    $('#joinOverlay').hidden = false;
-    setTimeout(function () { var n = $('#joinName'); if (n) n.focus(); }, 300);
+  var ACC_KEY = 'fam-accounts';
+  function normPhone(p) {
+    var s = String(p || '').replace(/[^\d+]/g, '');
+    s = s.replace(/^\+?20/, '0');
+    if (s.length === 10) s = '0' + s;
+    return s;
   }
-  async function doJoin() {
-    var name = $('#joinName').value.trim(), pass = $('#joinPass').value;
-    var err = $('#joinError'); err.hidden = true;
-    if (!name) { err.textContent = 'اكتب اسمك الأول'; err.hidden = false; return; }
-    if (!pass) { err.textContent = 'اكتب كلمة سر العيلة'; err.hidden = false; return; }
-    var btn = $('#joinBtn'); btn.disabled = true; btn.textContent = 'بندخل…';
+  function b64buf(buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))); }
+  function unb64(s) { var bin = atob(s), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; }
+  async function hashPass(pass, saltB64) {
+    var enc = new TextEncoder();
+    var salt = saltB64 ? unb64(saltB64) : crypto.getRandomValues(new Uint8Array(16));
+    var key = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveBits']);
+    var bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: 120000, hash: 'SHA-256' }, key, 256);
+    return { hash: b64buf(bits), salt: saltB64 || b64buf(salt) };
+  }
+  async function getAccounts() { var a = await kvGet(ACC_KEY, null); return Array.isArray(a) ? a : []; }
+  async function saveAccounts(list) { try { await kvPut(ACC_KEY, list); } catch (e) {} }
+
+  function auErr(msg) {
+    var e = $('#auError');
+    if (!msg) { e.hidden = true; return; }
+    e.textContent = msg; e.hidden = false;
+  }
+
+  function authView(mode) {
+    var title = mode === 'register' ? 'حساب جديد' : (mode === 'reset' ? 'استرجاع الباسورد' : 'تسجيل الدخول');
+    var sub = mode === 'register' ? 'اسمك ورقمك وباسورد، وكود العيلة مرة واحدة.'
+      : (mode === 'reset' ? 'رقمك + كود العيلة، وتختار باسورد جديد.'
+        : 'برقم موبايلك والباسورد. جلستك هتفضل محفوظة على الجهاز ده.');
+    $('#auTitle').textContent = title;
+    $('#auSub').textContent = sub;
+    auErr('');
+    var html = '';
+    if (mode === 'register') html += '<label class="field"><span>اسمك</span><input id="auName" placeholder="محمد" maxlength="24"></label>';
+    html += '<label class="field"><span>رقم الموبايل</span><input id="auPhone" type="tel" inputmode="tel" placeholder="01xxxxxxxxx" maxlength="16"></label>';
+    html += '<label class="field"><span>' + (mode === 'reset' ? 'باسورد جديد' : 'الباسورد') + '</span><input id="auPass" type="password" placeholder="••••••" autocomplete="current-password"></label>';
+    if (mode === 'register' || mode === 'reset') html += '<label class="field"><span>كود العيلة</span><input id="auCode" type="password" placeholder="••••••"></label>';
+    html += '<button class="primary-btn" id="auGo" type="button">' + (mode === 'register' ? 'اعمل الحساب' : (mode === 'reset' ? 'غيّر الباسورد' : 'دخول')) + '</button>';
+    if (mode === 'login') html += '<button class="ghost-btn" id="auToReg" type="button">إنشاء حساب جديد</button><button class="ghost-btn" id="auToReset" type="button">نسيت الباسورد</button>';
+    else html += '<button class="ghost-btn" id="auToLogin" type="button">عندي حساب بالفعل</button>';
+    $('#authBody').innerHTML = html;
+    if (mode === 'login') {
+      $('#auGo').onclick = doLogin;
+      $('#auToReg').onclick = function () { authView('register'); };
+      $('#auToReset').onclick = function () { authView('reset'); };
+      $('#auPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
+    } else if (mode === 'register') {
+      $('#auGo').onclick = doRegister;
+    } else {
+      $('#auGo').onclick = doReset;
+    }
+    var back = $('#auToLogin');
+    if (back) back.onclick = function () { authView('login'); };
+  }
+
+  async function showJoin() {
+    $('#joinOverlay').hidden = false;
+    authView('login');
+    try {
+      var accs = await getAccounts();
+      if (!accs.length) {
+        authView('register');
+        $('#auSub').textContent = 'أول حساب في العيلة — اكتب كود العيلة مرة واحدة وهيبقى عندك رقم وباسورد.';
+      }
+    } catch (e) {}
+  }
+
+  function startSession(acc) {
+    S.me = { id: acc.id, name: acc.name, phone: acc.phone, color: colorFor(acc.name) };
+    store.set('session', S.me);
+    $('#joinOverlay').hidden = true;
+    start();
+  }
+
+  async function doLogin() {
+    var phone = normPhone($('#auPhone').value), pass = $('#auPass').value;
+    if (phone.length < 10 || !pass) { auErr('اكتب رقمك والباسورد'); return; }
+    var btn = $('#auGo'); btn.disabled = true; btn.textContent = 'بندخل…';
+    try {
+      var accs = await getAccounts();
+      var acc = accs.filter(function (a) { return a.phone === phone; })[0];
+      if (!acc) { auErr('مفيش حساب بالرقم ده — اعمل حساب جديد'); btn.disabled = false; btn.textContent = 'دخول'; return; }
+      var h = await hashPass(pass, acc.salt);
+      if (h.hash !== acc.hash) { auErr('الباسورد غلط'); btn.disabled = false; btn.textContent = 'دخول'; return; }
+      startSession(acc);
+    } catch (e) { auErr('النت مش مساعد، جرّب تاني'); }
+    btn.disabled = false;
+  }
+
+  async function doRegister() {
+    var name = $('#auName').value.trim(), phone = normPhone($('#auPhone').value);
+    var pass = $('#auPass').value, code = $('#auCode').value;
+    if (!name) { auErr('اكتب اسمك'); return; }
+    if (phone.length < 10) { auErr('رقم الموبايل مش كامل'); return; }
+    if (pass.length < 6) { auErr('الباسورد ٦ حروف أو أرقام على الأقل'); return; }
+    var btn = $('#auGo'); btn.disabled = true; btn.textContent = 'بنعمل الحساب…';
+    try {
+      var cfg = S.cfg || await kvGet('fam-cfg', null);
+      if (!cfg || cfg.passHash !== await sha256(code)) { auErr('كود العيلة غلط'); btn.disabled = false; btn.textContent = 'اعمل الحساب'; return; }
+      var accs = await getAccounts();
+      if (accs.some(function (a) { return a.phone === phone; })) { auErr('الرقم ده متسجل قبل كده — سجّل دخول'); btn.disabled = false; btn.textContent = 'اعمل الحساب'; return; }
+      var h = await hashPass(pass);
+      var acc = { id: uid(), name: name, phone: phone, salt: h.salt, hash: h.hash, createdAt: Date.now() };
+      accs.push(acc); await saveAccounts(accs);
+      S.cfg = cfg;
+      startSession(acc);
+    } catch (e) { auErr('النت مش مساعد، جرّب تاني'); }
+    btn.disabled = false;
+  }
+
+  async function doReset() {
+    var phone = normPhone($('#auPhone').value), code = $('#auCode').value, pass = $('#auPass').value;
+    if (phone.length < 10) { auErr('اكتب رقم الموبايل'); return; }
+    if (pass.length < 6) { auErr('الباسورد الجديد ٦ حروف على الأقل'); return; }
+    var btn = $('#auGo'); btn.disabled = true; btn.textContent = 'بنغيّر…';
     try {
       var cfg = await kvGet('fam-cfg', null);
-      var hash = await sha256(pass);
-      if (!cfg) { cfg = { name: 'لمة العيلة', passHash: hash, createdAt: Date.now() }; await kvPut('fam-cfg', cfg); }
-      else if (cfg.passHash !== hash) {
-        err.textContent = 'كلمة السر غلط، جرّب تاني'; err.hidden = false;
-        btn.disabled = false; btn.textContent = 'دخول'; return;
-      }
-      S.cfg = cfg;
-      S.me = { id: uid(), name: name, color: colorFor(name), joinedAt: Date.now() };
-      store.set('me', S.me);
-      $('#joinOverlay').hidden = true;
-      await start();
-    } catch (e) { err.textContent = 'النت مش مساعد، جرّب تاني'; err.hidden = false; }
-    btn.disabled = false; btn.textContent = 'دخول';
+      if (!cfg || cfg.passHash !== await sha256(code)) { auErr('كود العيلة غلط'); btn.disabled = false; btn.textContent = 'غيّر الباسورد'; return; }
+      var accs = await getAccounts();
+      var acc = accs.filter(function (a) { return a.phone === phone; })[0];
+      if (!acc) { auErr('مفيش حساب بالرقم ده'); btn.disabled = false; btn.textContent = 'غيّر الباسورد'; return; }
+      var h = await hashPass(pass);
+      acc.salt = h.salt; acc.hash = h.hash;
+      await saveAccounts(accs);
+      startSession(acc);
+    } catch (e) { auErr('النت مش مساعد، جرّب تاني'); }
+    btn.disabled = false;
+  }
+
+  function changePassSheet() {
+    openSheet('<h2>تغيير الباسورد</h2><p class="sub">اكتب الباسورد القديم والجديد.</p>' +
+      '<label class="field"><span>الباسورد الحالي</span><input id="cpOld" type="password"></label>' +
+      '<label class="field"><span>الباسورد الجديد</span><input id="cpNew" type="password"></label>' +
+      '<button class="primary-btn" id="cpGo" type="button">حفظ</button>');
+    $('#cpGo').onclick = async function () {
+      var oldp = $('#cpOld').value, np = $('#cpNew').value;
+      if (np.length < 6) { toast('الباسورد الجديد ٦ حروف على الأقل'); return; }
+      var accs = await getAccounts();
+      var acc = accs.filter(function (a) { return a.id === S.me.id; })[0];
+      if (!acc) { toast('مش لاقي الحساب'); return; }
+      var h0 = await hashPass(oldp, acc.salt);
+      if (h0.hash !== acc.hash) { toast('الباسورد القديم غلط'); return; }
+      var h = await hashPass(np);
+      acc.salt = h.salt; acc.hash = h.hash;
+      await saveAccounts(accs);
+      closeSheet(); toast('الباسورد اتغير ✅');
+    };
   }
 
   /* ---------- start ---------- */
@@ -1189,8 +1349,6 @@
     $('#lbClose').onclick = function () { $('#lightbox').hidden = true; $('#lbImg').src = ''; };
     $('#lightbox').onclick = function (e) { if (e.target.id === 'lightbox') { $('#lightbox').hidden = true; $('#lbImg').src = ''; } };
     $('#sheetOverlay').onclick = function (e) { if (e.target.id === 'sheetOverlay') closeSheet(); };
-    $('#joinBtn').onclick = doJoin;
-    $('#joinPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') doJoin(); });
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) { L.syncChat ? L.syncChat() : null; L.announce ? L.announce() : null; }
     });
@@ -1205,7 +1363,7 @@
     wire();
     var cw = $('#composerWrap');
     if (cw && S.view !== 'chat') cw.style.display = 'none';
-    S.me = store.get('me', null);
+    S.me = store.get('session', null) || store.get('me', null);
     if (!S.me) { showJoin(); return; }
     start();
   }
