@@ -363,3 +363,9 @@ html[data-theme="night"]{
 .conn-dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:transparent;margin-inline-start:4px;transition:background .3s ease}
 .conn-dot.on{background:#2ECC71;box-shadow:0 0 0 3px rgba(46,204,113,.18)}
 .conn-dot.off{background:var(--danger);box-shadow:0 0 0 3px rgba(190,58,43,.18)}
+.adm-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.adm-av{width:38px;height:38px;border-radius:50%;overflow:hidden;display:grid;place-items:center;color:#fff;font-weight:700}
+.adm-av img{width:100%;height:100%;object-fit:cover}
+.adm-name{flex:1;font-weight:700;font-size:14.5px}
+.adm-name span{display:block;font-size:11.5px;color:var(--muted);font-weight:500}
+.adm-del{color:var(--danger);font-weight:800;font-size:13px;padding:6px 12px;border-radius:10px;background:color-mix(in srgb,var(--danger) 10%, transparent)}
