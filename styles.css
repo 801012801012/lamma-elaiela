@@ -407,3 +407,27 @@ html[data-theme="night"]{
 .srch-row b{display:inline-block;margin-inline-end:6px}
 .srch-g{font-size:11px;color:var(--muted)}
 .srch-row i{display:block;font-size:11px;color:var(--muted);margin-top:3px}
+/* status strip */
+.status-strip{display:flex;gap:14px;overflow-x:auto;padding:12px 14px 6px;scrollbar-width:none}
+.status-strip::-webkit-scrollbar{display:none}
+.st-item{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;color:var(--muted);flex:0 0 auto;cursor:pointer;max-width:64px}
+.st-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62px}
+.st-ring{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:2px;background:var(--line)}
+.st-ring.un{background:conic-gradient(from 210deg,var(--accent),var(--gold),var(--accent))}
+.st-ring.seen{background:var(--line)}
+.st-ring.add{background:var(--surface-2);border:1px dashed var(--accent)}
+.st-av{width:46px;height:46px;border-radius:50%;background:var(--surface);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:17px;overflow:hidden;border:2px solid var(--bg)}
+.st-av img{width:100%;height:100%;object-fit:cover}
+/* status viewer */
+.st-viewer{position:fixed;inset:0;z-index:400;background:#0b0b0d;display:flex;flex-direction:column;color:#fff}
+.st-top{display:flex;justify-content:space-between;align-items:center;padding:14px 16px}
+.st-who{display:flex;flex-direction:column;font-size:13px}
+.st-who b{font-size:15px}
+.st-who span{opacity:.7;font-size:11px}
+.st-x{background:none;border:none;color:#fff;font-size:20px}
+.st-body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:0 22px;overflow:hidden}
+.st-body img{max-width:100%;max-height:70vh;border-radius:16px;object-fit:contain}
+.st-txt{font-size:20px;line-height:1.6;text-align:center;padding:18px;background:rgba(255,255,255,.08);border-radius:18px}
+.st-foot{padding:10px 18px;font-size:12px;opacity:.8;text-align:center}
+.st-nav{display:flex;justify-content:space-between;padding:0 12px 18px}
+.st-nav button{background:rgba(255,255,255,.12);border:none;color:#fff;font-size:26px;width:46px;height:46px;border-radius:50%}
