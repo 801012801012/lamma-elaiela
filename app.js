@@ -88,6 +88,16 @@
       return JSON.parse(t);
     } catch (e) { return dflt; }
   }
+  async function kvGetStrict(key) {
+    try {
+      var r = await fetch(KV + '/' + key, { cache: 'no-store' });
+      if (r.status === 404) return { ok: true, value: null };
+      if (!r.ok) return { ok: false, value: null };
+      var t = await r.text();
+      if (!t) return { ok: true, value: null };
+      return { ok: true, value: JSON.parse(t) };
+    } catch (e) { return { ok: false, value: null }; }
+  }
   async function kvPut(key, val) {
     var r = await fetch(KV + '/' + key, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(val)
@@ -173,6 +183,16 @@
       S.members = p.list; if (L.renderHome) L.renderHome(); renderChat();
     } else if (p.t === 'stickers' && Array.isArray(p.list)) {
       S.stickers = p.list;
+    } else if (p.t === 'removed' && p.id) {
+      if (S.me && p.id === S.me.id) {
+        store.del('session'); store.del('me');
+        try { alert('تم إخراجك من لمة العيلة بواسطة المشرف.'); } catch (e) {}
+        location.reload();
+      } else {
+        S.members = S.members.filter(function (m) { return m.id !== p.id; });
+        if (L.renderHome) L.renderHome();
+        renderChat();
+      }
     } else if (p.t === 'groups' && Array.isArray(p.list)) {
       S.groups = p.list; if (L.renderGroups) L.renderGroups(); renderChat(); flash('المجموعات');
     } else if (p.t === 'theme' && p.theme) {
@@ -465,7 +485,7 @@
   window.__lamma = L;
   Object.assign(L, { S: S, $: $, $$: $$, esc: esc, uid: uid, toast: toast, kvGet: kvGet, kvPut: kvPut, publish: publish,
     getMedia: getMedia, putMedia: putMedia, compressImage: compressImage, sendMsg: sendMsg, makeMsg: makeMsg,
-    renderChat: renderChat, hydrate: hydrate, arNum: arNum, fmtClock: fmtClock, colorFor: colorFor, store: store, avInner: avInner, flash: flash,
+    renderChat: renderChat, hydrate: hydrate, arNum: arNum, fmtClock: fmtClock, colorFor: colorFor, store: store, avInner: avInner, flash: flash, KV: KV, kvGetStrict: kvGetStrict,
     fullFmt: fullFmt, monthFmt: monthFmt, toggleVoice: toggleVoice, setConn: setConn, connect: connect, syncChat: syncChat, announce: announce, renderPresence: renderPresence, startRec: startRec, stopRec: stopRec });
 })();
 /* لمة العيلة — app (part 2: home, memory, occasions, albums, surprises, stickers, wiring) */
@@ -522,6 +542,7 @@
 
   /* ---------- members ---------- */
   function saveMembers() {
+    try { store.set('membersCache', S.members); } catch (e) {}
     kvPut(K.members, S.members).catch(function () {});
     publish({ t: 'members', list: S.members });
   }
@@ -881,7 +902,7 @@
       '<label class="field"><span>حالتك</span><input id="setStatus" placeholder="مثال: مبسوط، مشغول" maxlength="30" value="' + esc(me.status || '') + '"></label>' +
       '<button class="primary-btn" id="setSave" type="button">حفظ</button>' +
       (S.isAdmin
-        ? '<button class="ghost-btn" id="setFamilyTheme" type="button">👑 ثيم العيلة للكل</button>'
+        ? '<button class="ghost-btn" id="setFamilyTheme" type="button">👑 ثيم العيلة للكل</button><button class="ghost-btn" id="setMembers" type="button">👑 إدارة الأعضاء</button>'
         : '<label class="field" style="margin-top:16px"><span>كود المشرف</span><input id="adminCode" placeholder="••••••" inputmode="numeric"></label><button class="ghost-btn" id="adminBtn" type="button">تفعيل صلاحية المشرف</button>') +
       '<button class="ghost-btn" id="setPass" type="button">تغيير الباسورد</button>' +
       '<button class="ghost-btn" id="setLink" type="button">انسخ رابط الدعوة</button>' +
@@ -896,7 +917,7 @@
       upsertMe($('#setStatus').value.trim() || 'موجود');
       closeSheet(); renderHome(); L.renderChat(); toast('تمام يا ' + S.me.name);
     };
-    if (S.isAdmin) { $('#setFamilyTheme').onclick = familyThemeSheet; }
+    if (S.isAdmin) { $('#setFamilyTheme').onclick = familyThemeSheet; $('#setMembers').onclick = membersAdminSheet; }
     else {
       $('#adminBtn').onclick = function () {
         var code = ($('#adminCode').value || '').trim();
@@ -965,6 +986,40 @@
     };
   }
 
+  function membersAdminSheet() {
+    var rows = S.members.map(function (m) {
+      return '<div class="adm-row"><div class="adm-av" style="background:' + colorFor(m.name) + '">' + L.avInner(m.id, m.name) + '</div>' +
+        '<div class="adm-name">' + esc(m.name) + '<span>' + esc(m.status || '') + '</span></div>' +
+        (m.id === S.me.id ? '<span class="admin-badge">أنت</span>' :
+          '<button class="adm-del" type="button" data-del-member="' + esc(m.id) + '">حذف</button>') + '</div>';
+    }).join('');
+    openSheet('<h2>إدارة الأعضاء</h2><p class="sub">إنت المشرف — تقدر تشيل أي عضو، والحذف بيشيل حسابه كمان.</p>' + (rows || '<p class="sub">مفيش أعضاء.</p>'));
+    hydrate($('#sheetBody'));
+    $$('#sheetBody [data-del-member]').forEach(function (b) {
+      b.onclick = function () { confirmDeleteMember(b.dataset.delMember); };
+    });
+  }
+
+  function confirmDeleteMember(id) {
+    var m = S.members.filter(function (x) { return x.id === id; })[0];
+    if (!m) return;
+    openSheet('<h2>تأكيد الحذف</h2><p class="sub">متأكد إنك عايز تشيل "' + esc(m.name) + '" من العيلة؟ هيتمسح حسابه، ومش هيرجع غير لو عمل حساب جديد بالكود.</p>' +
+      '<button class="primary-btn" id="delYes" type="button" style="background:var(--danger);box-shadow:none">أيوة، امسحه</button>' +
+      '<button class="ghost-btn" id="delNo" type="button">إلغاء</button>');
+    $('#delNo').onclick = membersAdminSheet;
+    $('#delYes').onclick = async function () {
+      S.members = S.members.filter(function (x) { return x.id !== id; });
+      saveMembers();
+      try {
+        var accs = await getAccounts();
+        await saveAccounts(accs.filter(function (a) { return a.id !== id; }));
+      } catch (e) {}
+      publish({ t: 'removed', id: id });
+      renderHome(); L.renderChat();
+      closeSheet(); toast('العضو اتشال');
+    };
+  }
+
   function profileSheet(id) {
     var m = S.members.filter(function (x) { return x.id === id; })[0];
     if (!m) return;
@@ -977,11 +1032,14 @@
       '<p class="sub">' + esc(m.status || 'من العيلة') + '</p>' +
       '<div class="prof-stats"><div><b>' + arNum(msgs) + '</b>رسالة</div><div><b>' + arNum(mems) + '</b>لحظة</div></div>' +
       (mine ? '<button class="primary-btn" id="profPic" type="button">غيّر صورة البروفايل</button>' +
-        '<button class="ghost-btn" id="profStatus" type="button">غيّر حالتك</button>' : '') + '</div>');
+        '<button class="ghost-btn" id="profStatus" type="button">غيّر حالتك</button>'
+        : (S.isAdmin ? '<button class="ghost-btn" id="profDel" type="button" style="color:var(--danger)">حذف العضو</button>' : '')) + '</div>');
     hydrate($('#sheetBody'));
     if (mine) {
       $('#profPic').onclick = function () { pickFile('avatar'); };
       $('#profStatus').onclick = statusSheet;
+    } else if (S.isAdmin && $('#profDel')) {
+      $('#profDel').onclick = function () { confirmDeleteMember(id); };
     }
   }
 
@@ -1032,6 +1090,12 @@
         var a = await L.compressImage(files[0], 400, 0.8);
         var aid = await putMedia(a.blob, { w: a.w, h: a.h, mime: 'image/jpeg' });
         upsertMe(null);
+    if (!Array.isArray(res[4]) || !res[4].length) {
+      setTimeout(async function () {
+        var r = await L.kvGetStrict(K.members);
+        if (r.ok && Array.isArray(r.value) && r.value.length) { S.members = r.value; store.set('membersCache', r.value); renderHome(); L.renderChat(); }
+      }, 2000);
+    }
         var mineM = S.members.filter(function (x) { return x.id === S.me.id; })[0];
         if (mineM) { mineM.avatar = aid; saveMembers(); }
         closeSheet(); renderHome(); L.renderChat(); toast('صورتك اتغيرت 🤍');
@@ -1284,13 +1348,21 @@
     S.chat.sort(function (a, b) { return a.ts - b.ts; });
     S.mem = Array.isArray(res[2]) ? res[2] : [];
     S.occ = Array.isArray(res[3]) ? res[3] : [];
-    S.members = Array.isArray(res[4]) ? res[4] : [];
+    var cachedMembers = store.get('membersCache', null);
+    if (Array.isArray(res[4])) { S.members = res[4]; store.set('membersCache', res[4]); }
+    else if (Array.isArray(cachedMembers)) S.members = cachedMembers;
     S.stickers = Array.isArray(res[5]) ? res[5] : [];
     S.surprises = Array.isArray(res[6]) ? res[6] : [];
     S.groups = Array.isArray(res[7]) ? res[7] : [];
     if (S.cfg && S.cfg.theme) applyTheme(S.cfg.theme);
     renderGroups();
     upsertMe(null);
+    if (!Array.isArray(res[4]) || !res[4].length) {
+      setTimeout(async function () {
+        var r = await L.kvGetStrict(K.members);
+        if (r.ok && Array.isArray(r.value) && r.value.length) { S.members = r.value; store.set('membersCache', r.value); renderHome(); L.renderChat(); }
+      }, 2000);
+    }
     L.renderChat(true); renderMem(); renderOcc(); renderSurprises(); renderHome(); L.renderPresence && L.renderPresence();
     L.setConn(false);
     L.connect ? L.connect() : null;
@@ -1409,7 +1481,7 @@
     if (cw && S.view !== 'chat') cw.style.display = 'none';
     S.me = store.get('session', null) || store.get('me', null);
     if (!S.me) { showJoin(); return; }
-    validateSession();
+    start();
   }
   L.renderMem = renderMem; L.renderHome = renderHome; L.renderOcc = renderOcc;
   L.renderSurprises = renderSurprises; L.renderAlbum = renderAlbum; L.setView = setView; L.markTab = markTab;
