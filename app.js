@@ -1974,13 +1974,31 @@
       if (!s) { ov.remove(); return; }
       var mine = s.by === S.me.id;
       ov.innerHTML = '<div class="st-top"><div class="st-who"><b>' + esc(s.name) + '</b><span>' + fmtTime(s.ts) + '</span></div>' +
-        '<button class="st-x" type="button">✕</button></div>' +
+        '<div class="st-top-actions">' + (mine ? '<button class="st-del" type="button">🗑</button>' : '') +
+        '<button class="st-x" type="button">✕</button></div></div>' +
         '<div class="st-body">' + (s.mediaId ? '<img data-media="' + esc(s.mediaId) + '" alt="">' : '') +
         (s.text ? '<div class="st-txt">' + esc(s.text) + '</div>' : '') + '</div>' +
         '<div class="st-foot">' + (mine ? '<span class="st-views">👁 ' + arNum((s.views || []).length) + ' شافوها</span>' : '<span class="st-views">' + arNum(idx + 1) + ' من ' + arNum(list.length) + '</span>') + '</div>' +
         '<div class="st-nav"><button class="st-prev" type="button">‹</button><button class="st-next" type="button">›</button></div>';
       hydrate(ov);
       ov.querySelector('.st-x').onclick = function () { ov.remove(); };
+      if (mine && ov.querySelector('.st-del')) ov.querySelector('.st-del').onclick = function (e) {
+        e.stopPropagation();
+        S.status = (S.status || []).filter(function (x) { return x.id !== s.id; });
+        kvPut(K.status, S.status).catch(function () {});
+        publish({ t: 'status', list: S.status });
+        renderStatus(); ov.remove(); toast('الحالة اتحذفت');
+      };
+      if (mine && ov.querySelector('.st-views')) ov.querySelector('.st-views').onclick = function (e) {
+        e.stopPropagation();
+        var names = (s.views || []).map(function (id) {
+          if (id === S.me.id) return 'إنت';
+          var m = S.members.filter(function (x) { return x.id === id; })[0];
+          return m ? m.name : 'عضو';
+        });
+        openSheet('<h2>مين شاف حالتك</h2><p class="sub">' + arNum(names.length) + ' من العيلة</p>' +
+          '<div class="who-saw">' + names.map(function (n) { return '<span>' + esc(n) + '</span>'; }).join('') + '</div>');
+      };
       ov.querySelector('.st-prev').onclick = function (e) { e.stopPropagation(); if (idx > 0) idx--; draw(); };
       ov.querySelector('.st-next').onclick = function (e) { e.stopPropagation(); idx++; if (idx >= list.length) { ov.remove(); return; } draw(); };
       ov.querySelector('.st-body').onclick = function () { idx++; if (idx >= list.length) { ov.remove(); return; } draw(); };
