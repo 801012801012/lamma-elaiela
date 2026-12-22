@@ -723,6 +723,7 @@
         '<span class="nm">' + esc(m.name) + '</span>' +
         '<span class="st">' + esc(m.status || (mine ? 'غيّر حالتك' : 'في البيت')) + '</span></button>';
     }).join('');
+    hydrate($('#membersList'));
 
     var cards = '';
     var lastMem = S.mem.slice().sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); })[0];
@@ -1080,6 +1081,7 @@
       b.onclick = async function () {
         var th = b.dataset.familyTheme;
         S.cfg = S.cfg || {}; S.cfg.theme = th;
+        try { store.set('myTheme', 'family'); } catch (e) {}
         refreshTheme();
         try { await kvPut(K.cfg, S.cfg); } catch (e) {}
         publish({ t: 'theme', theme: th });
@@ -1095,7 +1097,21 @@
     } catch (e) {}
     try {
       var ms = await kvGet(K.members);
-      if (Array.isArray(ms) && ms.length) { S.members = ms; if (L.refreshAdmin) L.refreshAdmin(); }
+      if (Array.isArray(ms) && ms.length) {
+        var localById = {};
+        S.members.forEach(function (m) { localById[m.id] = m; });
+        ms.forEach(function (m) {
+          var loc = localById[m.id];
+          if (!loc) return;
+          if (!m.admin && loc.admin) m.admin = true;
+          if (!m.avatar && loc.avatar) m.avatar = loc.avatar;
+          if (!m.reads && loc.reads) m.reads = loc.reads;
+          if (!m.muted && loc.muted) m.muted = loc.muted;
+        });
+        S.members = ms;
+        if (L.refreshAdmin) L.refreshAdmin();
+        renderHome();
+      }
     } catch (e) {}
   }
   function myGroups() {
@@ -1719,6 +1735,26 @@
   L.renderMem = renderMem; L.renderHome = renderHome; L.renderOcc = renderOcc;
 
   /* ---------- read state, unread, typing, message menu ---------- */
+
+  async function patchMember(id, patch) {
+    try {
+      var fresh = await kvGet(K.members, null);
+      var list = Array.isArray(fresh) ? fresh : S.members.slice();
+      var hit = null;
+      for (var i = 0; i < list.length; i++) if (list[i].id === id) hit = list[i];
+      if (!hit) {
+        hit = S.members.filter(function (m) { return m.id === id; })[0];
+        if (!hit) return;
+        list.push(hit);
+      }
+      Object.keys(patch).forEach(function (k) { hit[k] = patch[k]; });
+      S.members = list;
+      try { store.set('membersCache', list); } catch (e) {}
+      await kvPut(K.members, list);
+      publish({ t: 'members', list: list });
+    } catch (e) {}
+  }
+
   function myMember() { for (var i = 0; i < S.members.length; i++) if (S.members[i].id === S.me.id) return S.members[i]; return null; }
   function msgsFor(gid) {
     gid = gid || 'all';
@@ -1745,7 +1781,7 @@
     if ((mm.reads[gid] || 0) >= newest) return;
     mm.reads[gid] = Date.now();
     try { store.set('membersCache', S.members); } catch (e) {}
-    kvPut(K.members, S.members).catch(function () {});
+    patchMember(S.me.id, { reads: mm.reads });
     publish({ t: 'read', by: S.me.id, g: gid, ts: mm.reads[gid] });
     renderGroupBadges();
   }
@@ -1833,7 +1869,7 @@
     var at = mm.muted.indexOf(gid);
     if (at >= 0) mm.muted.splice(at, 1); else mm.muted.push(gid);
     try { store.set('membersCache', S.members); } catch (e) {}
-    kvPut(K.members, S.members).catch(function () {});
+    patchMember(S.me.id, { muted: mm.muted });
     renderChatsList(); toast(at >= 0 ? 'اتفتح الصوت' : 'اتكتم 🔕');
   }
   function lastMsgOf(gid) {
@@ -1926,7 +1962,7 @@
     others.forEach(function (s) {
       var un = !statusSeen(s);
       html += '<div class="st-item" data-st="' + esc(s.id) + '"><div class="st-ring' + (un ? ' un' : ' seen') + '">' +
-        '<div class="st-av" style="background:' + colorFor(s.name) + '">' + esc(String(s.name || '؟').trim().charAt(0)) + '</div></div>' +
+        '<div class="st-av" style="background:' + colorFor(s.name) + '">' + L.avInner(s.by, s.name) + '</div></div>' +
         '<span>' + esc(s.name) + '</span></div>';
     });
     strip.innerHTML = html;
