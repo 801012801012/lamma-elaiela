@@ -670,9 +670,15 @@
     var found = null;
     for (var i = 0; i < S.members.length; i++) if (S.members[i].id === S.me.id) found = S.members[i];
     if (!found) {
+      // ربط عضو قديم بنفس الاسم — بس لو العضو ده مش مربوط بحساب تاني
       var same = null;
+      var accounts = S.accounts || [];
       for (var j = 0; j < S.members.length; j++) {
-        if (String(S.members[j].name || '').trim() === String(S.me.name).trim()) same = S.members[j];
+        var cand = S.members[j];
+        if (String(cand.name || '').trim() !== String(S.me.name).trim()) continue;
+        var takenByOther = accounts.some(function (a) { return a.id === cand.id && String(a.phone) !== String(S.me.phone || ''); });
+        if (takenByOther) continue;
+        same = cand;
       }
       if (same) { S.me.id = same.id; store.set('me', S.me); found = same; }
     }
@@ -1558,8 +1564,10 @@
   async function start() {
     var res = await Promise.all([
       kvGet('fam-cfg', null), kvGet(K.chat, null), kvGet(K.mem, null), kvGet(K.occ, null),
-      kvGet(K.members, null), kvGet(K.stickers, null), kvGet(K.surprises, null), kvGet(K.groups, null)
+      kvGet(K.members, null), kvGet(K.stickers, null), kvGet(K.surprises, null), kvGet(K.groups, null),
+      kvGet(K.accounts, [])
     ]);
+    S.accounts = Array.isArray(res[8]) ? res[8] : [];
     S.cfg = res[0] || S.cfg;
     S.chat = [];
     if (res[1] && Array.isArray(res[1].messages)) res[1].messages.forEach(function (m) { S.chat.push(m); });
