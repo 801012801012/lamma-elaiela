@@ -97,19 +97,27 @@
   }
 
   /* ---------- realtime ---------- */
+  var connTimer = null;
   function setConn(ok) {
     S.connected = ok;
-    var el = $('#connPill');
-    if (!el) {
-      el = document.createElement('div');
-      el.id = 'connPill'; el.className = 'conn'; el.textContent = 'بنحاول نتصل…';
-      document.body.appendChild(el);
+    var dot = document.getElementById('connDot');
+    if (!dot) {
+      dot = document.createElement('span');
+      dot.id = 'connDot'; dot.className = 'conn-dot'; dot.title = 'حالة الاتصال';
+      var actions = document.querySelector('.top-actions');
+      if (actions) actions.appendChild(dot); else return;
     }
-    el.classList.toggle('show', !ok);
+    if (ok) {
+      clearTimeout(connTimer);
+      dot.classList.remove('off'); dot.classList.add('on');
+    } else {
+      clearTimeout(connTimer);
+      connTimer = setTimeout(function () { dot.classList.add('off'); dot.classList.remove('on'); }, 6000);
+    }
   }
   var mq = null, brokerIdx = 0;
   function connect() {
-    if (typeof mqtt === 'undefined') { setConn(false); return; }
+    if (typeof mqtt === 'undefined') { setTimeout(connect, 2500); return; }
     try { if (mq) { mq.removeAllListeners(); mq.end(true); } } catch (e) {}
     var url = MQ_BROKERS[brokerIdx % MQ_BROKERS.length];
     var c;
