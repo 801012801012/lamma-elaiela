@@ -61,6 +61,15 @@
     if (diff > 1 && diff < 7) return wdFmt.format(d);
     return fullFmt.format(d);
   }
+  function flash(what) {
+    if (document.hidden) return;
+    var t = $('#toast');
+    if (!t) return;
+    t.textContent = 'تحديث مباشر: ' + what;
+    t.hidden = false;
+    clearTimeout(flash._t);
+    flash._t = setTimeout(function () { t.hidden = true; }, 1600);
+  }
   var toastTimer;
   function toast(msg) {
     var t = $('#toast'); if (!t) return;
@@ -144,22 +153,23 @@
       S.chat = S.chat.filter(function (m) { return m.id !== p.id; });
       renderChat();
     } else if (p.t === 'mem' && Array.isArray(p.list)) {
-      S.mem = p.list; if (L.renderMem) L.renderMem(); if (L.renderHome) L.renderHome();
+      S.mem = p.list; if (L.renderMem) L.renderMem(); if (L.renderHome) L.renderHome(); flash('الذاكرة');
       if (S.view !== 'memory' && L.markTab) L.markTab('memory');
     } else if (p.t === 'occ' && Array.isArray(p.list)) {
-      S.occ = p.list; if (L.renderOcc) L.renderOcc(); if (L.renderHome) L.renderHome();
+      S.occ = p.list; if (L.renderOcc) L.renderOcc(); if (L.renderHome) L.renderHome(); if (L.renderAlbum && S.albumId) L.renderAlbum(); flash('المناسبات');
       if (S.view !== 'occ' && L.markTab) L.markTab('occ');
     } else if (p.t === 'surprise' && Array.isArray(p.list)) {
-      S.surprises = p.list; if (L.renderSurprises) L.renderSurprises(); if (L.renderHome) L.renderHome();
+      S.surprises = p.list; if (L.renderSurprises) L.renderSurprises(); if (L.renderHome) L.renderHome(); flash('المفاجآت');
       if (S.view !== 'surprise' && L.markTab) L.markTab('surprise');
     } else if (p.t === 'members' && Array.isArray(p.list)) {
-      S.members = p.list; if (L.renderHome) L.renderHome();
+      S.members = p.list; if (L.renderHome) L.renderHome(); renderChat();
     } else if (p.t === 'stickers' && Array.isArray(p.list)) {
       S.stickers = p.list;
     } else if (p.t === 'groups' && Array.isArray(p.list)) {
-      S.groups = p.list; if (L.renderGroups) L.renderGroups(); renderChat();
+      S.groups = p.list; if (L.renderGroups) L.renderGroups(); renderChat(); flash('المجموعات');
     } else if (p.t === 'theme' && p.theme) {
       if (L.applyTheme) L.applyTheme(p.theme);
+      flash('ثيم العيلة');
     } else if (p.t === 'hi' && p.id) {
       S.online.set(p.id, { name: p.name, ts: Date.now() });
       if (L.renderPresence) L.renderPresence(); if (L.renderHome) L.renderHome();
@@ -447,7 +457,7 @@
   window.__lamma = L;
   Object.assign(L, { S: S, $: $, $$: $$, esc: esc, uid: uid, toast: toast, kvGet: kvGet, kvPut: kvPut, publish: publish,
     getMedia: getMedia, putMedia: putMedia, compressImage: compressImage, sendMsg: sendMsg, makeMsg: makeMsg,
-    renderChat: renderChat, hydrate: hydrate, arNum: arNum, fmtClock: fmtClock, colorFor: colorFor, store: store, avInner: avInner,
+    renderChat: renderChat, hydrate: hydrate, arNum: arNum, fmtClock: fmtClock, colorFor: colorFor, store: store, avInner: avInner, flash: flash,
     fullFmt: fullFmt, monthFmt: monthFmt, toggleVoice: toggleVoice, setConn: setConn, connect: connect, syncChat: syncChat, announce: announce, renderPresence: renderPresence, startRec: startRec, stopRec: stopRec });
 })();
 /* لمة العيلة — app (part 2: home, memory, occasions, albums, surprises, stickers, wiring) */
@@ -1158,6 +1168,20 @@
     } catch (e) {}
   }
 
+  async function validateSession() {
+    try {
+      var accs = await getAccounts();
+      var ok = accs.some(function (a) { return a.id === S.me.id; });
+      if (!ok) {
+        store.del('session'); store.del('me');
+        S.me = null;
+        showJoin();
+        return;
+      }
+    } catch (e) {}
+    start();
+  }
+
   function startSession(acc) {
     S.me = { id: acc.id, name: acc.name, phone: acc.phone, color: colorFor(acc.name) };
     store.set('session', S.me);
@@ -1365,7 +1389,7 @@
     if (cw && S.view !== 'chat') cw.style.display = 'none';
     S.me = store.get('session', null) || store.get('me', null);
     if (!S.me) { showJoin(); return; }
-    start();
+    validateSession();
   }
   L.renderMem = renderMem; L.renderHome = renderHome; L.renderOcc = renderOcc;
   L.renderSurprises = renderSurprises; L.renderAlbum = renderAlbum; L.setView = setView; L.markTab = markTab;
