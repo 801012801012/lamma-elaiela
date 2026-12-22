@@ -23,7 +23,7 @@
   var S = {
     me: null, cfg: null,
     chat: [], photos: [], occ: [], mem: [], members: [], stickers: [], surprises: [], groups: [],
-    curGroup: 'all', isAdmin: false,
+    curGroup: 'all', isAdmin: false, status: [],
     media: new Map(), online: new Map(),
     view: 'home', ws: null, connected: false, retry: 0,
     replyTo: null, albumId: null, playing: null, fileMode: 'chat', pendingMemId: null,
@@ -222,6 +222,9 @@
     } else if (p.t === 'hi' && p.id) {
       S.online.set(p.id, { name: p.name, ts: Date.now() });
       if (L.renderPresence) L.renderPresence(); if (L.renderHome) L.renderHome();
+    } else if (p.t === 'status' && Array.isArray(p.list)) {
+      S.status = p.list;
+      if (L.renderStatus) L.renderStatus();
     } else if (p.t === 'photo' && p.list) {
       S.photos = p.list; renderHome();
     }
@@ -610,7 +613,7 @@
   var store = L.store, fullFmt = L.fullFmt, monthFmt = L.monthFmt;
   var K = {
     chat: 'fam-chat', occ: 'fam-occ', mem: 'fam-mem', members: 'fam-members', groups: 'fam-groups',
-    stickers: 'fam-stickers', surprises: 'fam-surprises', photos: 'fam-photos', media: 'fam-m-', cfg: 'fam-cfg'
+    stickers: 'fam-stickers', surprises: 'fam-surprises', photos: 'fam-photos', media: 'fam-m-', cfg: 'fam-cfg', status: 'fam-status'
   };
 
   /* ---------- reply ---------- */
@@ -1293,6 +1296,11 @@
           if (g0) { g0.pic = gpid; S.pendingGroupPic = null; try { await kvPut(K.groups, S.groups); } catch (e) {} publish({ t: 'groups', list: S.groups }); renderGroups(); }
           groupSettingsSheet(g0);
         } else { createGroupSheet(); }
+      } else if (mode === 'status') {
+        var o3 = await prepareImage(files[0], 1080);
+        var id3 = await putMedia(o3.blob, { w: o3.w, h: o3.h, mime: o3.mime });
+        S.pendingStatusMedia = id3;
+        addStatusSheet();
       } else if (mode === 'album') {
         var o2 = await prepareImage(files[0], 1600);
         var id2 = await putMedia(o2.blob, { w: o2.w, h: o2.h, mime: o2.mime });
@@ -1574,7 +1582,8 @@
         if (r.ok && Array.isArray(r.value) && r.value.length) { S.members = r.value; store.set('membersCache', r.value); renderHome(); L.renderChat(); }
       }, 2000);
     }
-    L.renderChat(true); renderMem(); renderOcc(); renderSurprises(); renderHome(); L.renderPresence && L.renderPresence();
+    L.renderChat(true); renderMem(); renderOcc(); renderSurprises(); renderHome(); renderStatus(); loadStatus();
+    L.renderPresence && L.renderPresence();
     L.setConn(false);
     L.connect ? L.connect() : null;
     setInterval(function () { if (L.renderPresence) L.renderPresence(); if (S.view === 'home') renderHome(); }, 60000);
@@ -1892,9 +1901,101 @@
     if ($('#sheetBody') && $('#sheetBody').querySelector('.cl-list')) renderChatsList();
   }
 
+
+  /* ---------- status / stories (24h) ---------- */
+  function liveStatus() {
+    var cut = Date.now() - 24 * 3600 * 1000;
+    return (S.status || []).filter(function (s) { return s && s.ts > cut; });
+  }
+  function statusSeen(s) { return !!(s.views && s.views.indexOf(S.me.id) >= 0); }
+  function renderStatus() {
+    var strip = $('#statusStrip'); if (!strip) return;
+    var list = liveStatus();
+    var mine = list.filter(function (s) { return s.by === S.me.id; });
+    var others = list.filter(function (s) { return s.by !== S.me.id; });
+    var html = '<div class="st-item" data-add="1"><div class="st-ring add"><div class="st-av">＋</div></div><span>حالتك</span></div>';
+    if (mine.length) html += '<div class="st-item" data-st="' + esc(mine[mine.length - 1].id) + '"><div class="st-ring seen"><div class="st-av" style="background:' + colorFor(S.me.name) + '">' + esc(String(S.me.name).trim().charAt(0)) + '</div></div><span>حالتك (' + arNum(mine.length) + ')</span></div>';
+    others.forEach(function (s) {
+      var un = !statusSeen(s);
+      html += '<div class="st-item" data-st="' + esc(s.id) + '"><div class="st-ring' + (un ? ' un' : ' seen') + '">' +
+        '<div class="st-av" style="background:' + colorFor(s.name) + '">' + esc(String(s.name || '؟').trim().charAt(0)) + '</div></div>' +
+        '<span>' + esc(s.name) + '</span></div>';
+    });
+    strip.innerHTML = html;
+    hydrate(strip);
+    $$('#statusStrip .st-item').forEach(function (el) {
+      el.onclick = function () {
+        if (el.dataset.add) { addStatusSheet(); return; }
+        var id = el.dataset.st;
+        var cur = liveStatus().filter(function (x) { return x.id === id; })[0];
+        if (!cur) return;
+        var all = liveStatus().filter(function (s) { return s.by === cur.by; });
+        openStatusViewer(all, id);
+      };
+    });
+  }
+
+  function addStatusSheet() {
+    openSheet('<h2>حالتك</h2><p class="sub">بتفضل ٢٤ ساعة وتظهر لكل العيلة.</p>' +
+      '<label class="field"><span>كلام</span><textarea id="stText" rows="3" maxlength="200" placeholder="اكتب حاجة…"></textarea></label>' +
+      '<button class="ghost-btn" id="stPic" type="button">' + (S.pendingStatusMedia ? 'الصورة اتاختارت ✓ — غيّرها' : 'أو اختار صورة') + '</button>' +
+      '<button class="primary-btn" id="stSave" type="button" style="margin-top:12px">انشر الحالة</button>');
+    $('#stPic').onclick = function () { pickFile('status'); };
+    $('#stSave').onclick = async function () {
+      var txt = ($('#stText').value || '').trim();
+      if (!txt && !S.pendingStatusMedia) { toast('اكتب حاجة أو اختار صورة'); return; }
+      var st = { id: uid(), by: S.me.id, name: S.me.name, text: txt, mediaId: S.pendingStatusMedia || null, ts: Date.now(), views: [S.me.id] };
+      S.pendingStatusMedia = null;
+      S.status = liveStatus().concat([st]);
+      renderStatus(); closeSheet();
+      try { await kvPut(K.status, S.status); } catch (e) {}
+      publish({ t: 'status', list: S.status });
+      toast('الحالة اتنشرت ✨');
+    };
+  }
+
+  function openStatusViewer(list, startId) {
+    if (!list.length) return;
+    var idx = 0;
+    for (var i = 0; i < list.length; i++) if (list[i].id === startId) idx = i;
+    var ov = document.createElement('div');
+    ov.className = 'st-viewer';
+    document.body.appendChild(ov);
+    function draw() {
+      var s = list[idx];
+      if (!s) { ov.remove(); return; }
+      var mine = s.by === S.me.id;
+      ov.innerHTML = '<div class="st-top"><div class="st-who"><b>' + esc(s.name) + '</b><span>' + fmtTime(s.ts) + '</span></div>' +
+        '<button class="st-x" type="button">✕</button></div>' +
+        '<div class="st-body">' + (s.mediaId ? '<img data-media="' + esc(s.mediaId) + '" alt="">' : '') +
+        (s.text ? '<div class="st-txt">' + esc(s.text) + '</div>' : '') + '</div>' +
+        '<div class="st-foot">' + (mine ? '<span class="st-views">👁 ' + arNum((s.views || []).length) + ' شافوها</span>' : '<span class="st-views">' + arNum(idx + 1) + ' / ' + arNum(list.length) + '</span>') + '</div>' +
+        '<div class="st-nav"><button class="st-prev" type="button">‹</button><button class="st-next" type="button">›</button></div>';
+      hydrate(ov);
+      ov.querySelector('.st-x').onclick = function () { ov.remove(); };
+      ov.querySelector('.st-prev').onclick = function (e) { e.stopPropagation(); if (idx > 0) idx--; draw(); };
+      ov.querySelector('.st-next').onclick = function (e) { e.stopPropagation(); idx++; if (idx >= list.length) { ov.remove(); return; } draw(); };
+      ov.querySelector('.st-body').onclick = function () { idx++; if (idx >= list.length) { ov.remove(); return; } draw(); };
+      if (!mine) markStatusSeen(s);
+    }
+    draw();
+  }
+
+  function markStatusSeen(s) {
+    if (statusSeen(s)) return;
+    s.views = (s.views || []).concat([S.me.id]);
+    kvPut(K.status, liveStatus()).catch(function () {});
+    publish({ t: 'status', list: liveStatus() });
+    renderStatus();
+  }
+
+  async function loadStatus() {
+    try { var st = await kvGet(K.status, []); if (Array.isArray(st)) { S.status = st; renderStatus(); } } catch (e) {}
+  }
+
   L.renderSurprises = renderSurprises; L.renderAlbum = renderAlbum; L.setView = setView; L.markTab = markTab;
   L.refreshTheme = refreshTheme; L.refreshAdmin = refreshAdmin; L.familyThemeSheet = familyThemeSheet;
-  L.renderTyping = renderTyping; L.onIncoming = onIncoming; L.markRead = markRead; L.renderGroupBadges = renderGroupBadges; L.msgMenu = msgMenu;
+  L.renderTyping = renderTyping; L.renderStatus = renderStatus; L.loadStatus = loadStatus; L.onIncoming = onIncoming; L.markRead = markRead; L.renderGroupBadges = renderGroupBadges; L.msgMenu = msgMenu;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
