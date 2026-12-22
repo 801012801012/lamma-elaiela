@@ -1366,7 +1366,7 @@
     L.renderChat(true); renderMem(); renderOcc(); renderSurprises(); renderHome(); L.renderPresence && L.renderPresence();
     L.setConn(false);
     L.connect ? L.connect() : null;
-    setInterval(function () { renderPresence(); if (S.view === 'home') renderHome(); }, 60000);
+    setInterval(function () { if (L.renderPresence) L.renderPresence(); if (S.view === 'home') renderHome(); }, 60000);
     setInterval(function () { if (S.view === 'surprise') renderSurprises(); }, 30000);
   }
 
