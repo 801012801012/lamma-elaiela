@@ -1969,7 +1969,7 @@
         '<button class="st-x" type="button">✕</button></div>' +
         '<div class="st-body">' + (s.mediaId ? '<img data-media="' + esc(s.mediaId) + '" alt="">' : '') +
         (s.text ? '<div class="st-txt">' + esc(s.text) + '</div>' : '') + '</div>' +
-        '<div class="st-foot">' + (mine ? '<span class="st-views">👁 ' + arNum((s.views || []).length) + ' شافوها</span>' : '<span class="st-views">' + arNum(idx + 1) + ' / ' + arNum(list.length) + '</span>') + '</div>' +
+        '<div class="st-foot">' + (mine ? '<span class="st-views">👁 ' + arNum((s.views || []).length) + ' شافوها</span>' : '<span class="st-views">' + arNum(idx + 1) + ' من ' + arNum(list.length) + '</span>') + '</div>' +
         '<div class="st-nav"><button class="st-prev" type="button">‹</button><button class="st-next" type="button">›</button></div>';
       hydrate(ov);
       ov.querySelector('.st-x').onclick = function () { ov.remove(); };
