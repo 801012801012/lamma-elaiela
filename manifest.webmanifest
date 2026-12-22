@@ -1,0 +1,16 @@
+{
+  "name": "لمة العيلة",
+  "short_name": "لمة العيلة",
+  "description": "مكان خاص للعيلة: شات، صور، فويسات، مناسبات وذكريات.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF6F0",
+  "theme_color": "#0E7C66",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
