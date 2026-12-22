@@ -295,26 +295,67 @@
     S.media.set(id, url);
     return url;
   }
-  function compressImage(file, max, q) {
-    return new Promise(function (res, rej) {
+  function decodeImage(file) {
+    return new Promise(async function (res, rej) {
+      if (window.createImageBitmap) {
+        try { return res(await createImageBitmap(file, { imageOrientation: 'from-image' })); } catch (e) {}
+        try { return res(await createImageBitmap(file)); } catch (e) {}
+      }
       var url = URL.createObjectURL(file);
       var img = new Image();
-      img.onload = function () {
-        var w = img.naturalWidth, h = img.naturalHeight;
-        var sc = Math.min(1, max / Math.max(w, h));
-        w = Math.round(w * sc); h = Math.round(h * sc);
-        var c = document.createElement('canvas');
-        c.width = w; c.height = h;
-        c.getContext('2d').drawImage(img, 0, 0, w, h);
-        URL.revokeObjectURL(url);
-        c.toBlob(function (blob) {
-          if (!blob) { rej(new Error('compress')); return; }
-          res({ blob: blob, w: w, h: h });
-        }, 'image/jpeg', q);
-      };
-      img.onerror = rej;
+      img.onload = function () { URL.revokeObjectURL(url); res(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('decode')); };
       img.src = url;
     });
+  }
+
+  function loadHeic() {
+    if (window.heic2any) return Promise.resolve(window.heic2any);
+    return new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
+      s.onload = function () { res(window.heic2any); };
+      s.onerror = rej;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function prepareImage(file, max) {
+    max = max || 1600;
+    var name = file.name || '';
+    var isGif = /^image\/gif$/i.test(file.type) || /\.gif$/i.test(name);
+    if (isGif && file.size <= 3 * 1024 * 1024) {
+      return { blob: file, w: 0, h: 0, mime: 'image/gif' };
+    }
+    var src;
+    try {
+      src = await decodeImage(file);
+    } catch (e) {
+      var heic = /heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(name);
+      if (!heic) throw new Error('not-image');
+      var h2a = await loadHeic();
+      var out = await h2a({ blob: file, toType: 'image/jpeg', quality: 0.9 });
+      var conv = Array.isArray(out) ? out[0] : out;
+      src = await decodeImage(conv);
+    }
+    var w = src.width || src.naturalWidth || 0;
+    var h = src.height || src.naturalHeight || 0;
+    if (!w || !h) throw new Error('not-image');
+    var sc = Math.min(1, max / Math.max(w, h));
+    var tw = Math.max(1, Math.round(w * sc));
+    var th = Math.max(1, Math.round(h * sc));
+    var c = document.createElement('canvas');
+    c.width = tw; c.height = th;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, tw, th);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, 0, 0, tw, th);
+    if (src.close) { try { src.close(); } catch (e) {} }
+    var blob = await new Promise(function (res) { c.toBlob(res, 'image/jpeg', 0.8); });
+    if (!blob) throw new Error('encode');
+    return { blob: blob, w: tw, h: th, mime: 'image/jpeg' };
   }
 
   /* ---------- chat render ---------- */
@@ -484,7 +525,7 @@
 
   window.__lamma = L;
   Object.assign(L, { S: S, $: $, $$: $$, esc: esc, uid: uid, toast: toast, kvGet: kvGet, kvPut: kvPut, publish: publish,
-    getMedia: getMedia, putMedia: putMedia, compressImage: compressImage, sendMsg: sendMsg, makeMsg: makeMsg,
+    getMedia: getMedia, putMedia: putMedia, prepareImage: prepareImage, sendMsg: sendMsg, makeMsg: makeMsg,
     renderChat: renderChat, hydrate: hydrate, arNum: arNum, fmtClock: fmtClock, colorFor: colorFor, store: store, avInner: avInner, flash: flash, KV: KV, kvGetStrict: kvGetStrict,
     fullFmt: fullFmt, monthFmt: monthFmt, toggleVoice: toggleVoice, setConn: setConn, connect: connect, syncChat: syncChat, announce: announce, renderPresence: renderPresence, startRec: startRec, stopRec: stopRec });
 })();
@@ -494,7 +535,7 @@
   var L = window.__lamma;
   var S = L.S, $ = L.$, $$ = L.$$, esc = L.esc, uid = L.uid, toast = L.toast;
   var kvGet = L.kvGet, kvPut = L.kvPut, publish = L.publish, getMedia = L.getMedia, putMedia = L.putMedia;
-  var sendMsg = L.sendMsg, makeMsg = L.makeMsg, hydrate = L.hydrate, arNum = L.arNum, colorFor = L.colorFor;
+  var sendMsg = L.sendMsg, makeMsg = L.makeMsg, hydrate = L.hydrate, arNum = L.arNum, colorFor = L.colorFor, prepareImage = L.prepareImage;
   var store = L.store, fullFmt = L.fullFmt, monthFmt = L.monthFmt;
   var K = {
     chat: 'fam-chat', occ: 'fam-occ', mem: 'fam-mem', members: 'fam-members', groups: 'fam-groups',
@@ -1069,8 +1110,8 @@
     toast('بنجهز الصورة…');
     try {
       if (mode === 'chat') {
-        var out = await L.compressImage(files[0], 1200, 0.72);
-        var mid = await putMedia(out.blob, { w: out.w, h: out.h, mime: 'image/jpeg' });
+        var out = await prepareImage(files[0], 1600);
+        var mid = await putMedia(out.blob, { w: out.w, h: out.h, mime: out.mime });
         await sendMsg(makeMsg({ media: { id: mid, kind: 'image', w: out.w, h: out.h } }));
         setView('chat');
       } else if (mode === 'mem') {
@@ -1079,16 +1120,16 @@
         if (!mm) { toast('مش لاقي اللحظة'); return; }
         mm.mediaIds = mm.mediaIds || [];
         for (var i = 0; i < Math.min(files.length, 6); i++) {
-          var o = await L.compressImage(files[i], 1400, 0.72);
-          var id = await putMedia(o.blob, { w: o.w, h: o.h, mime: 'image/jpeg' });
+          var o = await prepareImage(files[i], 1600);
+          var id = await putMedia(o.blob, { w: o.w, h: o.h, mime: o.mime });
           mm.mediaIds.push(id);
         }
         renderMem(); renderHome();
         await kvPut(K.mem, S.mem); publish({ t: 'mem', list: S.mem });
         toast('الصور اتضافت للّحظة 🤍');
       } else if (mode === 'avatar') {
-        var a = await L.compressImage(files[0], 400, 0.8);
-        var aid = await putMedia(a.blob, { w: a.w, h: a.h, mime: 'image/jpeg' });
+        var a = await prepareImage(files[0], 400);
+        var aid = await putMedia(a.blob, { w: a.w, h: a.h, mime: a.mime });
         upsertMe(null);
     if (!Array.isArray(res[4]) || !res[4].length) {
       setTimeout(async function () {
@@ -1100,15 +1141,15 @@
         if (mineM) { mineM.avatar = aid; saveMembers(); }
         closeSheet(); renderHome(); L.renderChat(); toast('صورتك اتغيرت 🤍');
       } else if (mode === 'group') {
-        var gg = await L.compressImage(files[0], 500, 0.8);
-        var gpid = await putMedia(gg.blob, { w: gg.w, h: gg.h, mime: 'image/jpeg' });
+        var gg = await prepareImage(files[0], 600);
+        var gpid = await putMedia(gg.blob, { w: gg.w, h: gg.h, mime: gg.mime });
         S.pendingGroupPic = gpid; createGroupSheet();
       } else if (mode === 'album') {
-        var o2 = await L.compressImage(files[0], 1400, 0.72);
-        var id2 = await putMedia(o2.blob, { w: o2.w, h: o2.h, mime: 'image/jpeg' });
+        var o2 = await prepareImage(files[0], 1600);
+        var id2 = await putMedia(o2.blob, { w: o2.w, h: o2.h, mime: o2.mime });
         albumAddSheet(id2);
       }
-    } catch (e) { toast('الصورة كبيرة أو مش مدعومة'); }
+    } catch (e) { toast(e && e.message === 'not-image' ? 'الملف ده مش صورة' : 'مش عارف أقرا الصورة دي، جرّب صورة تانية'); }
   }
 
   /* ---------- theme ---------- */
