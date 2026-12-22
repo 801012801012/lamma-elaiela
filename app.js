@@ -26,8 +26,20 @@
     curGroup: 'all', isAdmin: false,
     media: new Map(), online: new Map(),
     view: 'home', ws: null, connected: false, retry: 0,
-    replyTo: null, albumId: null, playing: null, fileMode: 'chat', pendingMemId: null
+    replyTo: null, albumId: null, playing: null, fileMode: 'chat', pendingMemId: null,
+    typing: {}, search: ''
   };
+
+  function seenByOthers(m) {
+    if (!m || m.by !== S.me.id) return false;
+    var g = m.g || 'all';
+    for (var i = 0; i < S.members.length; i++) {
+      var mm = S.members[i];
+      if (!mm || mm.id === S.me.id || !mm.reads) continue;
+      if ((mm.reads[g] || 0) >= m.ts) return true;
+    }
+    return false;
+  }
 
   /* ---------- helpers ---------- */
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -164,8 +176,8 @@
       if (p.m.by === S.me.id) return;
       if (mergeMsg(p.m)) {
         renderChat();
+        if (L.onIncoming) L.onIncoming(p.m); else notifyNew(p.m);
         if (S.view !== 'chat' && L.markTab) L.markTab('chat');
-        notifyNew(p.m);
       }
     } else if (p.t === 'del') {
       S.chat = S.chat.filter(function (m) { return m.id !== p.id; });
@@ -199,6 +211,14 @@
       S.cfg = S.cfg || {}; S.cfg.theme = p.theme;
       if (L.refreshTheme) L.refreshTheme();
       flash('ثيم العيلة');
+    } else if (p.t === 'typing' && p.by && p.by !== S.me.id) {
+      S.typing[p.by] = { name: p.name || 'حد', g: p.g || 'all', ts: Date.now() };
+      if (L.renderTyping) L.renderTyping();
+    } else if (p.t === 'read' && p.by && p.by !== S.me.id) {
+      for (var mi = 0; mi < S.members.length; mi++) {
+        if (S.members[mi].id === p.by) { S.members[mi].reads = S.members[mi].reads || {}; S.members[mi].reads[p.g || 'all'] = p.ts || Date.now(); }
+      }
+      renderChat();
     } else if (p.t === 'hi' && p.id) {
       S.online.set(p.id, { name: p.name, ts: Date.now() });
       if (L.renderPresence) L.renderPresence(); if (L.renderHome) L.renderHome();
@@ -434,6 +454,11 @@
   }
   function bubbleHTML(m) {
     var mine = m.by === S.me.id;
+    if (m.del) {
+      var avd = mine ? '' : '<div class="avatar" style="background:' + colorFor(m.name) + '">' + avInner(m.by, m.name) + '</div>';
+      return '<div class="msg' + (mine ? ' mine' : '') + '" data-mid="' + esc(m.id) + '">' + avd +
+        '<div class="bubble del-bubble"><span class="who">' + (mine ? '' : esc(m.name)) + '</span><div class="txt del">🚫 الرسالة دي اتحذفت</div><div class="meta">' + fmtTime(m.ts) + '</div></div></div>';
+    }
     var inner = quoteHTML(m.replyTo);
     if (m.sticker) {
       inner += m.sticker.mediaId
@@ -447,8 +472,10 @@
     if (m.text) inner += '<div class="txt">' + esc(m.text) + '</div>';
     var av = mine ? '' : '<div class="avatar" style="background:' + colorFor(m.name) + '">' + avInner(m.by, m.name) + '</div>';
     var who = mine ? '' : '<span class="who">' + esc(m.name) + '</span>';
+    var starred = m.stars && m.stars.length ? '<span class="star-on">★</span>' : '';
+    var tick = mine ? '<span class="tick">' + (seenByOthers(m) ? '✓✓' : '✓') + '</span>' : '';
     return '<div class="msg' + (mine ? ' mine' : '') + '" data-mid="' + esc(m.id) + '">' + av +
-      '<div class="bubble">' + who + inner + '<div class="meta">' + fmtTime(m.ts) + '</div></div></div>';
+      '<div class="bubble">' + who + inner + '<div class="meta">' + fmtTime(m.ts) + starred + tick + '</div></div></div>';
   }
   function renderChat(forceBottom) {
     var list = $('#chatList');
@@ -458,6 +485,7 @@
     for (var i = 0; i < S.chat.length; i++) {
       var m = S.chat[i];
       if ((m.g || 'all') !== (S.curGroup || 'all')) continue;
+      if (S.search && (m.by === 'sys' || String(m.text || '').toLowerCase().indexOf(S.search.toLowerCase()) < 0)) continue;
       var k = dayKey(m.ts);
       if (k !== lastDay) { html += '<div class="day-sep">' + esc(fmtDay(m.ts)) + '</div>'; lastDay = k; }
       if (m.by === 'sys') { html += '<div class="sysmsg">' + esc(m.text) + '</div>'; continue; }
@@ -568,7 +596,7 @@
 
   window.__lamma = L;
   Object.assign(L, { S: S, $: $, $$: $$, esc: esc, uid: uid, toast: toast, kvGet: kvGet, kvPut: kvPut, publish: publish,
-    getMedia: getMedia, putMedia: putMedia, prepareImage: prepareImage, sendMsg: sendMsg, makeMsg: makeMsg,
+    getMedia: getMedia, putMedia: putMedia, prepareImage: prepareImage, sendMsg: sendMsg, makeMsg: makeMsg, fmtTime: fmtTime,
     renderChat: renderChat, hydrate: hydrate, arNum: arNum, fmtClock: fmtClock, colorFor: colorFor, store: store, avInner: avInner, flash: flash, KV: KV, kvGetStrict: kvGetStrict,
     fullFmt: fullFmt, monthFmt: monthFmt, toggleVoice: toggleVoice, setConn: setConn, connect: connect, syncChat: syncChat, announce: announce, renderPresence: renderPresence, startRec: startRec, stopRec: stopRec });
 })();
@@ -578,7 +606,7 @@
   var L = window.__lamma;
   var S = L.S, $ = L.$, $$ = L.$$, esc = L.esc, uid = L.uid, toast = L.toast;
   var kvGet = L.kvGet, kvPut = L.kvPut, publish = L.publish, getMedia = L.getMedia, putMedia = L.putMedia;
-  var sendMsg = L.sendMsg, makeMsg = L.makeMsg, hydrate = L.hydrate, arNum = L.arNum, colorFor = L.colorFor, prepareImage = L.prepareImage;
+  var sendMsg = L.sendMsg, makeMsg = L.makeMsg, hydrate = L.hydrate, arNum = L.arNum, colorFor = L.colorFor, prepareImage = L.prepareImage, fmtTime = L.fmtTime;
   var store = L.store, fullFmt = L.fullFmt, monthFmt = L.monthFmt;
   var K = {
     chat: 'fam-chat', occ: 'fam-occ', mem: 'fam-mem', members: 'fam-members', groups: 'fam-groups',
@@ -609,7 +637,11 @@
     });
     var cw = $('#composerWrap');
     if (cw) cw.style.display = name === 'chat' ? '' : 'none';
-    if (name === 'chat') { setTimeout(function () { var v = $('.view[data-view="chat"]'); v.scrollTop = v.scrollHeight; }, 30); if (typeof refreshFamily === 'function') refreshFamily(); }
+    if (name === 'chat') {
+      setTimeout(function () { var v = $('.view[data-view="chat"]'); if (v) v.scrollTop = v.scrollHeight; }, 30);
+      if (typeof refreshFamily === 'function') refreshFamily();
+      if (typeof markRead === 'function') setTimeout(function () { markRead(S.curGroup || 'all'); }, 900);
+    }
     if (name === 'home') renderHome();
     if (name === 'memory') renderMem();
     if (name === 'occ') renderOcc();
@@ -1075,8 +1107,10 @@
     var curG = S.groups.filter(function (g) { return g.id === S.curGroup; })[0];
     bar.innerHTML = gs.map(function (g) {
       var on = (S.curGroup || 'all') === g.id;
+      var un = unreadCount(g.id);
       return '<button class="gchip' + (on ? ' on' : '') + '" type="button" data-group="' + esc(g.id) + '">' +
-        (g.pic ? '<img data-media="' + esc(g.pic) + '" alt="">' : '') + esc(g.name) + '</button>';
+        (g.pic ? '<img data-media="' + esc(g.pic) + '" alt="">' : '') + esc(g.name) +
+        '<span class="g-badge"' + (un ? '' : ' hidden') + '>' + arNum(un) + '</span></button>';
     }).join('') + (groupAdmin(curG) ? '<button class="gchip" type="button" id="groupCfgChip">⚙ ' + esc(curG.name) + '</button>' : '') +
       '<button class="gchip" type="button" id="newGroupChip">＋ مجموعة</button>';
     hydrate(bar);
@@ -1574,7 +1608,9 @@
       await sendMsg(makeMsg({ text: text }));
     };
     var ta = $('#msgInput');
-    ta.addEventListener('input', function () { autoGrow(ta); });
+    ta.addEventListener('input', function () { autoGrow(ta); sendTyping(); });
+    if ($('#chatsListBtn')) $('#chatsListBtn').onclick = function () { renderChatsList(); };
+    if ($('#chatSearchBtn')) $('#chatSearchBtn').onclick = searchSheet;
     ta.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 720) { e.preventDefault(); $('#composer').requestSubmit(); }
     });
@@ -1588,7 +1624,7 @@
       var msg = e.target.closest('.msg');
       if (!msg) return;
       var m = S.chat.filter(function (x) { return x.id === msg.dataset.mid; })[0];
-      if (m && m.by !== 'sys') setReply(m);
+      if (m && m.by !== 'sys') msgMenu(m);
     });
 
     $('#groupBar').addEventListener('click', function (e) {
@@ -1598,7 +1634,7 @@
         groupSettingsSheet(cg); return;
       }
       var c = e.target.closest('[data-group]');
-      if (c) { S.curGroup = c.dataset.group; renderGroups(); L.renderChat(true); }
+      if (c) { S.curGroup = c.dataset.group; S.search = ''; renderGroups(); L.renderChat(true); markRead(S.curGroup); }
     });
     $('#homeCards').addEventListener('click', function (e) {
       var c = e.target.closest('[data-goto]');
@@ -1664,8 +1700,201 @@
     start();
   }
   L.renderMem = renderMem; L.renderHome = renderHome; L.renderOcc = renderOcc;
+
+  /* ---------- read state, unread, typing, message menu ---------- */
+  function myMember() { for (var i = 0; i < S.members.length; i++) if (S.members[i].id === S.me.id) return S.members[i]; return null; }
+  function msgsFor(gid) {
+    gid = gid || 'all';
+    return S.chat.filter(function (m) { return (m.g || 'all') === gid && m.by !== 'sys' && !m.del; });
+  }
+  function lastReadTs(gid) {
+    var mm = myMember();
+    return (mm && mm.reads && mm.reads[gid || 'all']) || 0;
+  }
+  function unreadCount(gid) {
+    var lr = lastReadTs(gid);
+    return msgsFor(gid).filter(function (m) { return m.ts > lr && m.by !== S.me.id; }).length;
+  }
+  function totalUnread() {
+    var n = unreadCount('all');
+    myGroups().forEach(function (g) { n += unreadCount(g.id); });
+    return n;
+  }
+  function markRead(gid) {
+    gid = gid || 'all';
+    var mm = myMember(); if (!mm) return;
+    mm.reads = mm.reads || {};
+    var newest = msgsFor(gid).reduce(function (a, m) { return Math.max(a, m.ts); }, 0);
+    if ((mm.reads[gid] || 0) >= newest) return;
+    mm.reads[gid] = Date.now();
+    try { store.set('membersCache', S.members); } catch (e) {}
+    kvPut(K.members, S.members).catch(function () {});
+    publish({ t: 'read', by: S.me.id, g: gid, ts: mm.reads[gid] });
+    renderGroupBadges();
+  }
+  function renderGroupBadges() {
+    var n = totalUnread();
+    var hd = $('#hdBadge');
+    if (hd) { hd.textContent = arNum(n); hd.hidden = !n; }
+    var tab = $('.tab[data-goto="chat"]');
+    if (tab) tab.classList.toggle('has-new', n > 0);
+    $$('#groupBar [data-group]').forEach(function (c) {
+      var b = c.querySelector('.g-badge');
+      if (!b) return;
+      var k = unreadCount(c.dataset.group);
+      b.textContent = arNum(k); b.hidden = !k;
+    });
+  }
+
+  var typingSent = 0;
+  function sendTyping() {
+    var now = Date.now();
+    if (now - typingSent < 2500) return;
+    typingSent = now;
+    publish({ t: 'typing', by: S.me.id, name: S.me.name, g: S.curGroup || 'all' });
+  }
+  function renderTyping() {
+    var bar = $('#typingBar'); if (!bar) return;
+    var now = Date.now(), names = [];
+    Object.keys(S.typing).forEach(function (k) {
+      var v = S.typing[k];
+      if (now - v.ts > 6000) { delete S.typing[k]; return; }
+      if ((v.g || 'all') !== (S.curGroup || 'all')) return;
+      names.push(v.name);
+    });
+    if (!names.length) { bar.hidden = true; return; }
+    bar.hidden = false;
+    bar.textContent = names.slice(0, 2).join(' و ') + ' بيكتب…';
+  }
+  setInterval(function () { if (Object.keys(S.typing).length) renderTyping(); }, 2500);
+
+  function saveChatNow() {
+    kvPut(K.chat, { messages: S.chat.slice(-300), updatedAt: Date.now() }).catch(function () {});
+  }
+
+  function msgMenu(m) {
+    if (!m || m.by === 'sys') return;
+    var starred = m.stars && m.stars.indexOf(S.me.id) >= 0;
+    var mine = m.by === S.me.id;
+    var canDel = mine || S.isAdmin;
+    openSheet('<h2>الرسالة</h2><p class="sub">' + esc(m.name || '') + ' · ' + fmtTime(m.ts) + '</p>' +
+      '<div class="mm-prev">' + esc((m.text || (m.sticker ? 'ستيكر' : (m.media ? (m.media.kind === 'voice' ? 'فويس' : 'صورة') : ''))).slice(0, 140)) + '</div>' +
+      '<button class="primary-btn" id="mmReply" type="button">رد</button>' +
+      '<button class="ghost-btn" id="mmStar" type="button">' + (starred ? '★ شيل النجمة' : '☆ نجمة (حفظ)') + '</button>' +
+      (m.text ? '<button class="ghost-btn" id="mmCopy" type="button">انسخ النص</button>' : '') +
+      (canDel ? '<button class="ghost-btn" id="mmDel" type="button" style="color:var(--danger)">احذف الرسالة</button>' : ''));
+    $('#mmReply').onclick = function () { setReply(m); closeSheet(); };
+    $('#mmStar').onclick = function () {
+      m.stars = m.stars || [];
+      var at = m.stars.indexOf(S.me.id);
+      if (at >= 0) m.stars.splice(at, 1); else m.stars.push(S.me.id);
+      saveChatNow(); publish({ t: 'msg', m: m }); L.renderChat(); closeSheet();
+      toast(at >= 0 ? 'شيلنا النجمة' : 'اتحفظت في المحفوظات ★');
+    };
+    if ($('#mmCopy')) $('#mmCopy').onclick = function () {
+      try { navigator.clipboard.writeText(m.text); toast('اتنسخ'); } catch (e) { toast('مش عارف أنسخ'); }
+      closeSheet();
+    };
+    if ($('#mmDel')) $('#mmDel').onclick = function () {
+      openSheet('<h2>تحذف الرسالة؟</h2><p class="sub">هتتشال من عند كل العيلة.</p>' +
+        '<button class="primary-btn" id="delYes" type="button" style="background:var(--danger)">احذف</button>' +
+        '<button class="ghost-btn" id="delNo" type="button">لا</button>');
+      $('#delNo').onclick = function () { closeSheet(); };
+      $('#delYes').onclick = function () {
+        m.del = true; m.text = ''; m.media = null; m.sticker = null;
+        saveChatNow(); publish({ t: 'msg', m: m }); L.renderChat(); closeSheet(); toast('الرسالة اتحذفت');
+      };
+    };
+  }
+
+  /* ---------- chats list (WhatsApp style) ---------- */
+  function groupOf(gid) { return S.groups.filter(function (g) { return g.id === gid; })[0]; }
+  function isMuted(gid) { var mm = myMember(); return !!(mm && mm.muted && mm.muted.indexOf(gid) >= 0); }
+  function toggleMute(gid) {
+    var mm = myMember(); if (!mm) return;
+    mm.muted = mm.muted || [];
+    var at = mm.muted.indexOf(gid);
+    if (at >= 0) mm.muted.splice(at, 1); else mm.muted.push(gid);
+    try { store.set('membersCache', S.members); } catch (e) {}
+    kvPut(K.members, S.members).catch(function () {});
+    renderChatsList(); toast(at >= 0 ? 'اتفتح الصوت' : 'اتكتم 🔕');
+  }
+  function lastMsgOf(gid) {
+    var ms = msgsFor(gid);
+    return ms.length ? ms[ms.length - 1] : null;
+  }
+  function previewOf(m) {
+    if (!m) return 'لسه مفيش رسايل';
+    if (m.del) return 'رسالة اتحذفت';
+    if (m.sticker) return 'ستيكر';
+    if (m.media) return m.media.kind === 'voice' ? '🎤 فويس' : '📷 صورة';
+    return m.text || '';
+  }
+  function renderChatsList() {
+    var rows = [{ id: 'all', name: 'العيلة', pic: null }].concat(myGroups());
+    var html = rows.map(function (g) {
+      var last = lastMsgOf(g.id), un = unreadCount(g.id), muted = isMuted(g.id);
+      var av = g.pic ? '<img data-media="' + esc(g.pic) + '" alt="">' : esc(String(g.name).trim().charAt(0));
+      return '<div class="cl-row" data-chat="' + esc(g.id) + '">' +
+        '<div class="cl-av" style="background:' + colorFor(g.name) + '">' + av + '</div>' +
+        '<div class="cl-mid"><div class="cl-name">' + esc(g.name) + '</div>' +
+        '<div class="cl-prev">' + (last ? esc(last.by === S.me.id ? 'إنت: ' : (last.name ? last.name + ': ' : '')) + esc(previewOf(last)) : 'ابدأ الكلام') + '</div></div>' +
+        '<div class="cl-end"><div class="cl-time">' + (last ? fmtTime(last.ts) : '') + '</div>' +
+        (un ? '<span class="cl-badge">' + arNum(un) + '</span>' : '') +
+        '<button class="cl-bell" data-mute="' + esc(g.id) + '" type="button">' + (muted ? '🔕' : '🔔') + '</button></div></div>';
+    }).join('');
+    openSheet('<h2>المحادثات</h2><p class="sub">كل جروبات العيلة اللي إنت فيها</p><div class="cl-list">' + html + '</div>');
+    hydrate($('#sheetBody'));
+    $$('#sheetBody .cl-row').forEach(function (r) {
+      r.onclick = function (e) {
+        if (e.target.closest('[data-mute]')) return;
+        S.curGroup = r.dataset.chat; S.search = '';
+        renderGroups(); L.renderChat(true); markRead(S.curGroup); closeSheet(); setView('chat');
+      };
+    });
+    $$('#sheetBody [data-mute]').forEach(function (b) {
+      b.onclick = function (e) { e.stopPropagation(); toggleMute(b.dataset.mute); };
+    });
+  }
+
+  /* ---------- search ---------- */
+  function searchSheet() {
+    openSheet('<h2>بحث في الكلام</h2><label class="field"><input id="srchQ" placeholder="اكتب كلمة…"></label><div class="srch-res" id="srchRes"></div>');
+    var run = function () {
+      var q = ($('#srchQ').value || '').trim().toLowerCase();
+      var box = $('#srchRes');
+      if (!q) { box.innerHTML = ''; return; }
+      var hits = S.chat.filter(function (m) { return m.by !== 'sys' && !m.del && String(m.text || '').toLowerCase().indexOf(q) >= 0; }).slice(-40).reverse();
+      box.innerHTML = hits.length ? hits.map(function (m) {
+        var g = m.g ? (groupOf(m.g) || {}).name : 'العيلة';
+        return '<div class="srch-row" data-sg="' + esc(m.g || 'all') + '"><b>' + esc(m.name || '') + '</b><span class="srch-g">' + esc(g || '') + '</span><div>' + esc((m.text || '').slice(0, 120)) + '</div><i>' + fmtTime(m.ts) + '</i></div>';
+      }).join('') : '<p class="sub">مفيش نتايج</p>';
+      $$('#sheetBody .srch-row').forEach(function (r) {
+        r.onclick = function () { S.curGroup = r.dataset.sg; S.search = ''; renderGroups(); L.renderChat(true); markRead(S.curGroup); closeSheet(); setView('chat'); };
+      });
+    };
+    $('#srchQ').oninput = run;
+    setTimeout(function () { var i = $('#srchQ'); if (i) i.focus(); }, 120);
+  }
+
+  /* ---------- incoming notification (mute aware) ---------- */
+  function onIncoming(m) {
+    var g = m.g || 'all';
+    renderGroupBadges();
+    renderChatsListIfOpen();
+    if (isMuted(g)) return;
+    if (S.view === 'chat' && (S.curGroup || 'all') === g && !document.hidden) { markRead(g); return; }
+    var gname = g === 'all' ? 'العيلة' : ((groupOf(g) || {}).name || 'جروب');
+    toast((m.name || 'حد') + ' في ' + gname + ': ' + String(previewOf(m)).slice(0, 60));
+    if (L.markTab) L.markTab('chat');
+  }
+  function renderChatsListIfOpen() {
+    if ($('#sheetBody') && $('#sheetBody').querySelector('.cl-list')) renderChatsList();
+  }
+
   L.renderSurprises = renderSurprises; L.renderAlbum = renderAlbum; L.setView = setView; L.markTab = markTab;
   L.refreshTheme = refreshTheme; L.refreshAdmin = refreshAdmin; L.familyThemeSheet = familyThemeSheet;
+  L.renderTyping = renderTyping; L.onIncoming = onIncoming; L.markRead = markRead; L.renderGroupBadges = renderGroupBadges; L.msgMenu = msgMenu;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
