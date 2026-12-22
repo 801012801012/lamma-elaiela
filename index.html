@@ -6,13 +6,13 @@
 <meta name="theme-color" content="#0E6B5A">
 <title>لمة العيلة</title>
 <meta name="description" content="بيت العيلة الرقمي: شات فوري، ذكريات، مناسبات، ستيكرات وصندوق مفاجآت.">
-<link rel="manifest" href="manifest.webmanifest?v=20261222i">
+<link rel="manifest" href="manifest.webmanifest?v=20261222j">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Almarai:wght@700;800&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261222i">
+<link rel="stylesheet" href="styles.css?v=20261222j">
 </head>
 <body>
 
@@ -36,6 +36,8 @@
   <symbol id="i-sticker" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 0-8 8c1 0 5-1 8-8z"/><path d="M12 20c0-4 2-6 8-8"/><circle cx="9" cy="10" r=".8" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r=".8" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-reply" viewBox="0 0 24 24"><path d="M10 8H6a3 3 0 0 0 0 6h4M10 8l-3-3M10 8L7 11M14 20V9a1 1 0 0 1 1-1h5"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 16.5L21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8 6.2 20.9l1.1-6.5L2.6 9.8l6.5-.9z" fill="currentColor"/></symbol>
 </svg>
 
 <header class="topbar">
@@ -76,6 +78,11 @@
 
   <!-- الشات -->
   <section class="view" data-view="chat">
+    <div class="chat-head">
+      <button class="chat-head-btn" id="chatsListBtn" type="button"><svg class="ic"><use href="#i-chat"/></svg> المحادثات<span class="hd-badge" id="hdBadge" hidden>0</span></button>
+      <button class="chat-head-btn" id="chatSearchBtn" type="button"><svg class="ic"><use href="#i-search"/></svg> بحث</button>
+      <button class="chat-head-btn" id="chatsMuteBtn" type="button" hidden></button>
+    </div>
     <div class="groupbar" id="groupBar"></div>
     <div class="chat-list" id="chatList"></div>
   </section>
@@ -130,6 +137,7 @@
   </section>
 </main>
 
+<div class="typing-bar" id="typingBar" hidden></div>
 <div class="composer-wrap" id="composerWrap">
   <div class="reply-bar" id="replyBar" hidden>
     <div class="reply-body"><span id="replyWho"></span><p id="replyText"></p></div>
@@ -184,6 +192,6 @@
 <input type="file" id="filePicker" accept="image/*" hidden>
 
 <script src="vendor/mqtt.min.js"></script>
-<script src="app.js?v=20261222i"></script>
+<script src="app.js?v=20261222j"></script>
 </body>
 </html>
