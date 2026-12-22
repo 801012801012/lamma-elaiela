@@ -30,6 +30,20 @@
     typing: {}, search: ''
   };
 
+  function chatKeyOf(m) {
+    if (m && m.dm && m.dm.length === 2) {
+      var other = m.dm[0] === S.me.id ? m.dm[1] : m.dm[0];
+      return 'dm:' + other;
+    }
+    return (m && m.g) || 'all';
+  }
+  function visibleToMe(m) {
+    if (!m) return false;
+    if (m.dm && m.dm.length === 2) return m.dm.indexOf(S.me.id) >= 0;
+    return true;
+  }
+  function hiddenForMe(m) { return !!(m && m.hiddenFor && m.hiddenFor.indexOf(S.me.id) >= 0); }
+
   function seenByOthers(m) {
     if (!m || m.by !== S.me.id) return false;
     var g = m.g || 'all';
@@ -211,6 +225,15 @@
       S.cfg = S.cfg || {}; S.cfg.theme = p.theme;
       if (L.refreshTheme) L.refreshTheme();
       flash('ثيم العيلة');
+    } else if (p.t === 'seen' && Array.isArray(p.ids) && p.by) {
+      var changed = false;
+      for (var si = 0; si < S.chat.length; si++) {
+        var sm = S.chat[si];
+        if (p.ids.indexOf(sm.id) < 0) continue;
+        sm.views = sm.views || [];
+        if (sm.views.indexOf(p.by) < 0) { sm.views.push(p.by); changed = true; }
+      }
+      if (changed) renderChat();
     } else if (p.t === 'typing' && p.by && p.by !== S.me.id) {
       S.typing[p.by] = { name: p.name || 'حد', g: p.g || 'all', ts: Date.now() };
       if (L.renderTyping) L.renderTyping();
@@ -253,7 +276,12 @@
   /* ---------- messages ---------- */
   function mergeMsg(m) {
     if (!m || !m.id) return false;
-    for (var i = 0; i < S.chat.length; i++) if (S.chat[i].id === m.id) return false;
+    for (var i = 0; i < S.chat.length; i++) {
+      if (S.chat[i].id === m.id) {
+        S.chat[i] = Object.assign({}, S.chat[i], m);
+        return 'updated';
+      }
+    }
     S.chat.push(m);
     S.chat.sort(function (a, b) { return a.ts - b.ts; });
     return true;
@@ -487,7 +515,8 @@
     var html = '', lastDay = null;
     for (var i = 0; i < S.chat.length; i++) {
       var m = S.chat[i];
-      if ((m.g || 'all') !== (S.curGroup || 'all')) continue;
+      if (!visibleToMe(m) || hiddenForMe(m)) continue;
+      if (chatKeyOf(m) !== (S.curGroup || 'all')) continue;
       if (S.search && (m.by === 'sys' || String(m.text || '').toLowerCase().indexOf(S.search.toLowerCase()) < 0)) continue;
       var k = dayKey(m.ts);
       if (k !== lastDay) { html += '<div class="day-sep">' + esc(fmtDay(m.ts)) + '</div>'; lastDay = k; }
@@ -498,7 +527,24 @@
     list.innerHTML = html;
     hydrate(list);
     if (stick) scrollBottom();
+    markVisibleSeen();
   }
+  var seenSent = {};
+  function markVisibleSeen() {
+    if (!S.me) return;
+    var ids = [];
+    for (var i = 0; i < S.chat.length; i++) {
+      var m = S.chat[i];
+      if (!visibleToMe(m) || hiddenForMe(m) || m.by === S.me.id || m.by === 'sys') continue;
+      if (chatKeyOf(m) !== (S.curGroup || 'all')) continue;
+      if (m.views && m.views.indexOf(S.me.id) >= 0) continue;
+      if (seenSent[m.id]) continue;
+      seenSent[m.id] = 1; ids.push(m.id);
+    }
+    if (!ids.length) return;
+    if (publish) publish({ t: 'seen', ids: ids, by: S.me.id });
+  }
+
   async function hydrate(root) {
     var imgs = $$('img[data-media]', root);
     await Promise.all(imgs.map(async function (el) {
@@ -590,6 +636,11 @@
   /* ---------- message factory ---------- */
   function makeMsg(extra) {
     var m = { id: uid(), ts: Date.now(), by: S.me.id, name: S.me.name, text: '', g: S.curGroup || 'all' };
+    if (String(S.curGroup || '').indexOf('dm:') === 0) {
+      var other = String(S.curGroup).slice(3);
+      m.dm = [S.me.id, other].sort();
+      delete m.g;
+    }
     if (S.replyTo) {
       m.replyTo = { id: S.replyTo.id, name: S.replyTo.name, text: (S.replyTo.text || '').slice(0, 120), kind: S.replyTo.kind || 'text' };
       if (L.clearReply) L.clearReply();
@@ -599,7 +650,7 @@
 
   window.__lamma = L;
   Object.assign(L, { S: S, $: $, $$: $$, esc: esc, uid: uid, toast: toast, kvGet: kvGet, kvPut: kvPut, publish: publish,
-    getMedia: getMedia, putMedia: putMedia, prepareImage: prepareImage, sendMsg: sendMsg, makeMsg: makeMsg, fmtTime: fmtTime,
+    getMedia: getMedia, putMedia: putMedia, chatKeyOf: chatKeyOf, visibleToMe: visibleToMe, hiddenForMe: hiddenForMe, prepareImage: prepareImage, sendMsg: sendMsg, makeMsg: makeMsg, fmtTime: fmtTime,
     renderChat: renderChat, hydrate: hydrate, arNum: arNum, fmtClock: fmtClock, colorFor: colorFor, store: store, avInner: avInner, flash: flash, KV: KV, kvGetStrict: kvGetStrict,
     fullFmt: fullFmt, monthFmt: monthFmt, toggleVoice: toggleVoice, setConn: setConn, connect: connect, syncChat: syncChat, announce: announce, renderPresence: renderPresence, startRec: startRec, stopRec: stopRec });
 })();
@@ -609,7 +660,7 @@
   var L = window.__lamma;
   var S = L.S, $ = L.$, $$ = L.$$, esc = L.esc, uid = L.uid, toast = L.toast;
   var kvGet = L.kvGet, kvPut = L.kvPut, publish = L.publish, getMedia = L.getMedia, putMedia = L.putMedia;
-  var sendMsg = L.sendMsg, makeMsg = L.makeMsg, hydrate = L.hydrate, arNum = L.arNum, colorFor = L.colorFor, prepareImage = L.prepareImage, fmtTime = L.fmtTime;
+  var sendMsg = L.sendMsg, makeMsg = L.makeMsg, hydrate = L.hydrate, arNum = L.arNum, colorFor = L.colorFor, prepareImage = L.prepareImage, fmtTime = L.fmtTime, chatKeyOf = L.chatKeyOf;
   var store = L.store, fullFmt = L.fullFmt, monthFmt = L.monthFmt;
   var K = {
     chat: 'fam-chat', occ: 'fam-occ', mem: 'fam-mem', members: 'fam-members', groups: 'fam-groups',
@@ -1137,6 +1188,9 @@
         (g.pic ? '<img data-media="' + esc(g.pic) + '" alt="">' : '') + esc(g.name) +
         '<span class="g-badge"' + (un ? '' : ' hidden') + '>' + arNum(un) + '</span></button>';
     }).join('') + (groupAdmin(curG) ? '<button class="gchip" type="button" id="groupCfgChip">⚙ ' + esc(curG.name) + '</button>' : '') +
+      (String(S.curGroup || '').indexOf('dm:') === 0
+        ? '<button class="gchip on" type="button" data-back-all="1">↩ ' + esc((memberById(String(S.curGroup).slice(3)) || {}).name || 'خاص') + '</button>'
+        : '') +
       '<button class="gchip" type="button" id="newGroupChip">＋ مجموعة</button>';
     hydrate(bar);
   }
@@ -1661,6 +1715,7 @@
     });
 
     $('#groupBar').addEventListener('click', function (e) {
+      if (e.target.closest('[data-back-all]')) { S.curGroup = 'all'; S.search = ''; renderGroups(); L.renderChat(true); markRead('all'); return; }
       if (e.target.closest('#newGroupChip')) { createGroupSheet(); return; }
       if (e.target.closest('#groupCfgChip')) {
         var cg = S.groups.filter(function (x) { return x.id === S.curGroup; })[0];
@@ -1758,8 +1813,30 @@
   function myMember() { for (var i = 0; i < S.members.length; i++) if (S.members[i].id === S.me.id) return S.members[i]; return null; }
   function msgsFor(gid) {
     gid = gid || 'all';
-    return S.chat.filter(function (m) { return (m.g || 'all') === gid && m.by !== 'sys' && !m.del; });
+    return S.chat.filter(function (m) {
+      if (m.by === 'sys' || m.del) return false;
+      if (m.dm && m.dm.indexOf(S.me.id) < 0) return false;
+      if (m.hiddenFor && m.hiddenFor.indexOf(S.me.id) >= 0) return false;
+      return chatKeyOf(m) === gid;
+    });
   }
+  function dmPeers() {
+    var out = [], seen = {};
+    S.chat.forEach(function (m) {
+      if (!m.dm || m.dm.indexOf(S.me.id) < 0) return;
+      var other = m.dm[0] === S.me.id ? m.dm[1] : m.dm[0];
+      if (!seen[other]) { seen[other] = 1; out.push(other); }
+    });
+    return out;
+  }
+  function memberById(id) { return S.members.filter(function (m) { return m.id === id; })[0]; }
+  function participantsCount(m) {
+    if (m.dm) return 2;
+    if (m.g) { var g = groupOf(m.g); return g && g.members ? g.members.length : S.members.length; }
+    return S.members.length;
+  }
+  function viewersCount(m) { return (m.views || []).length; }
+  function canDeleteForAll(m) { return viewersCount(m) <= participantsCount(m) / 2; }
   function lastReadTs(gid) {
     var mm = myMember();
     return (mm && mm.reads && mm.reads[gid || 'all']) || 0;
@@ -1825,6 +1902,31 @@
     kvPut(K.chat, { messages: S.chat.slice(-300), updatedAt: Date.now() }).catch(function () {});
   }
 
+  async function deleteSheet(m) {
+    try {
+      var fresh = await kvGet(K.members, null);
+      if (Array.isArray(fresh) && fresh.length) S.members = fresh;
+    } catch (e) {}
+    var allOk = canDeleteForAll(m);
+    var seenN = viewersCount(m), totN = participantsCount(m);
+    openSheet('<h2>حذف الرسالة</h2>' +
+      (allOk
+        ? '<p class="sub">شافها ' + arNum(seenN) + ' من ' + arNum(totN) + ' — ينفع تحذفها للجميع.</p>' +
+          '<button class="primary-btn" id="delAll" type="button" style="background:var(--danger)">احذف للجميع</button>'
+        : '<p class="sub">شافها ' + arNum(seenN) + ' من ' + arNum(totN) + ' — كتر من النص، فمينفعش تحذفها للجميع.</p>') +
+      '<button class="ghost-btn" id="delMe" type="button">احذفها عندي بس</button>' +
+      '<button class="ghost-btn" id="delNo" type="button">رجوع</button>');
+    $('#delNo').onclick = closeSheet;
+    if ($('#delAll')) $('#delAll').onclick = function () {
+      m.del = true; m.text = ''; m.media = null; m.sticker = null; m.delAllBy = S.me.id; m.delTs = Date.now();
+      saveChatNow(); publish({ t: 'msg', m: m }); L.renderChat(); closeSheet(); toast('اتحذفت للجميع');
+    };
+    $('#delMe').onclick = function () {
+      m.hiddenFor = (m.hiddenFor || []).concat([S.me.id]);
+      saveChatNow(); publish({ t: 'msg', m: m }); L.renderChat(); closeSheet(); toast('اتحذفت عندك');
+    };
+  }
+
   function msgMenu(m) {
     if (!m || m.by === 'sys') return;
     var starred = m.stars && m.stars.indexOf(S.me.id) >= 0;
@@ -1848,16 +1950,7 @@
       try { navigator.clipboard.writeText(m.text); toast('اتنسخ'); } catch (e) { toast('مش عارف أنسخ'); }
       closeSheet();
     };
-    if ($('#mmDel')) $('#mmDel').onclick = function () {
-      openSheet('<h2>تحذف الرسالة؟</h2><p class="sub">هتتشال من عند كل العيلة.</p>' +
-        '<button class="primary-btn" id="delYes" type="button" style="background:var(--danger)">احذف</button>' +
-        '<button class="ghost-btn" id="delNo" type="button">لا</button>');
-      $('#delNo').onclick = function () { closeSheet(); };
-      $('#delYes').onclick = function () {
-        m.del = true; m.text = ''; m.media = null; m.sticker = null;
-        saveChatNow(); publish({ t: 'msg', m: m }); L.renderChat(); closeSheet(); toast('الرسالة اتحذفت');
-      };
-    };
+    if ($('#mmDel')) $('#mmDel').onclick = function () { deleteSheet(m); };
   }
 
   /* ---------- chats list (WhatsApp style) ---------- */
@@ -1885,6 +1978,15 @@
   }
   function renderChatsList() {
     var rows = [{ id: 'all', name: 'العيلة', pic: null }].concat(myGroups());
+    var dms = dmPeers().map(function (id) {
+      var mm = memberById(id) || { name: 'عضو', id: id };
+      return { id: 'dm:' + id, name: mm.name, pic: mm.avatar || null, dm: true };
+    });
+    rows = rows.concat(dms);
+    var dms = dmPeers().map(function (id) {
+      var mm = memberById(id) || { name: 'عضو', id: id };
+      return { id: 'dm:' + id, name: mm.name, pic: mm.avatar || null, dm: true };
+    });
     var html = rows.map(function (g) {
       var last = lastMsgOf(g.id), un = unreadCount(g.id), muted = isMuted(g.id);
       var av = g.pic ? '<img data-media="' + esc(g.pic) + '" alt="">' : esc(String(g.name).trim().charAt(0));
@@ -1896,7 +1998,23 @@
         (un ? '<span class="cl-badge">' + arNum(un) + '</span>' : '') +
         '<button class="cl-bell" data-mute="' + esc(g.id) + '" type="button">' + (muted ? '🔕' : '🔔') + '</button></div></div>';
     }).join('');
-    openSheet('<h2>المحادثات</h2><p class="sub">كل جروبات العيلة اللي إنت فيها</p><div class="cl-list">' + html + '</div>');
+    openSheet('<h2>المحادثات</h2><p class="sub">جروبات العيلة والكلام الخاص</p>' +
+      '<button class="primary-btn" id="newDmBtn" type="button" style="margin-bottom:10px">＋ محادثة خاصة</button>' +
+      '<div class="cl-list">' + html + '</div>');
+    if ($('#newDmBtn')) $('#newDmBtn').onclick = function () {
+      var others = S.members.filter(function (m) { return m.id !== S.me.id; });
+      openSheet('<h2>محادثة خاصة</h2><p class="sub">اختار مين تحب تكلمه لوحده</p><div class="cl-list">' +
+        others.map(function (m) {
+          return '<div class="cl-row" data-dm="' + esc(m.id) + '"><div class="cl-av" style="background:' + colorFor(m.name) + '">' + L.avInner(m.id, m.name) + '</div>' +
+            '<div class="cl-mid"><div class="cl-name">' + esc(m.name) + '</div><div class="cl-prev">' + esc(m.status || 'من العيلة') + '</div></div></div>';
+        }).join('') + '</div>');
+      hydrate($('#sheetBody'));
+      $$('#sheetBody [data-dm]').forEach(function (r) {
+        r.onclick = function () {
+          S.curGroup = 'dm:' + r.dataset.dm; S.search = ''; closeSheet(); renderGroups(); L.renderChat(true); markRead(S.curGroup); setView('chat');
+        };
+      });
+    };
     hydrate($('#sheetBody'));
     $$('#sheetBody .cl-row').forEach(function (r) {
       r.onclick = function (e) {
