@@ -1382,10 +1382,22 @@
     $('#lightbox').onclick = function (e) { if (e.target.id === 'lightbox') { $('#lightbox').hidden = true; $('#lbImg').src = ''; } };
     $('#sheetOverlay').onclick = function (e) { if (e.target.id === 'sheetOverlay') closeSheet(); };
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) { L.syncChat ? L.syncChat() : null; L.announce ? L.announce() : null; }
+      if (!document.hidden) { syncAll(); if (L.announce) L.announce(); }
     });
     window.addEventListener('online', function () { if (L.connect) L.connect(); });
   }
+  async function syncAll() {
+    try {
+      var res = await Promise.all([kvGet(K.cfg, null), kvGet(K.members, null), kvGet(K.groups, null), kvGet(K.mem, null), kvGet(K.occ, null)]);
+      if (res[0] && res[0].theme) applyTheme(res[0].theme);
+      if (Array.isArray(res[1])) { S.members = res[1]; renderHome(); L.renderChat(); }
+      if (Array.isArray(res[2])) { S.groups = res[2]; renderGroups(); }
+      if (Array.isArray(res[3])) { S.mem = res[3]; renderMem(); }
+      if (Array.isArray(res[4])) { S.occ = res[4]; renderOcc(); }
+      if (L.syncChat) L.syncChat();
+    } catch (e) {}
+  }
+
   function rec_active() { return !!$('#recBar') && !$('#recBar').hidden; }
 
   /* ---------- boot ---------- */
