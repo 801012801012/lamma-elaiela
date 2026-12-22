@@ -567,7 +567,7 @@
     });
     var cw = $('#composerWrap');
     if (cw) cw.style.display = name === 'chat' ? '' : 'none';
-    if (name === 'chat') setTimeout(function () { var v = $('.view[data-view="chat"]'); v.scrollTop = v.scrollHeight; }, 30);
+    if (name === 'chat') { setTimeout(function () { var v = $('.view[data-view="chat"]'); v.scrollTop = v.scrollHeight; }, 30); if (typeof refreshFamily === 'function') refreshFamily(); }
     if (name === 'home') renderHome();
     if (name === 'memory') renderMem();
     if (name === 'occ') renderOcc();
@@ -1005,6 +1005,16 @@
     });
   }
 
+  async function refreshFamily() {
+    try {
+      var gs = await kvGet(K.groups);
+      if (Array.isArray(gs)) { S.groups = gs; renderGroups(); }
+    } catch (e) {}
+    try {
+      var ms = await kvGet(K.members);
+      if (Array.isArray(ms) && ms.length) { S.members = ms; if (L.refreshAdmin) L.refreshAdmin(); }
+    } catch (e) {}
+  }
   function myGroups() {
     return S.groups.filter(function (g) {
       if (S.isAdmin) return true;
