@@ -279,10 +279,43 @@
       fr.readAsDataURL(blob);
     });
   }
+  var MEDIA_LIMIT = 620 * 1024; // base64 chars we allow per stored file
+
+  async function shrinkTo(blob, maxChars) {
+    var src;
+    try { src = await decodeImage(blob); } catch (e) { return null; }
+    var w0 = src.width || src.naturalWidth || 0, h0 = src.height || src.naturalHeight || 0;
+    if (!w0 || !h0) return null;
+    var dims = [1600, 1280, 1000, 800, 600, 420];
+    var quals = [0.8, 0.7, 0.6, 0.5];
+    for (var i = 0; i < dims.length; i++) {
+      for (var j = 0; j < quals.length; j++) {
+        var sc = Math.min(1, dims[i] / Math.max(w0, h0));
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w0 * sc)); c.height = Math.max(1, Math.round(h0 * sc));
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(src, 0, 0, c.width, c.height);
+        var out = await new Promise(function (res) { c.toBlob(res, 'image/jpeg', quals[j]); });
+        if (!out) continue;
+        var d = await blobToB64(out);
+        if (d.length <= maxChars) return { blob: out, data: d, w: c.width, h: c.height, mime: 'image/jpeg' };
+      }
+    }
+    return null;
+  }
+
   async function putMedia(blob, meta) {
     var data = await blobToB64(blob);
+    var m = meta || {};
+    if (data.length > MEDIA_LIMIT) {
+      var small = await shrinkTo(blob, MEDIA_LIMIT);
+      if (!small) throw new Error('too-big');
+      data = small.data; m = Object.assign({}, m, { w: small.w, h: small.h, mime: small.mime });
+      blob = small.blob;
+    }
     var id = uid();
-    await kvPut(K.media + id, Object.assign({ mime: blob.type || '', data: data, ts: Date.now() }, meta || {}));
+    await kvPut(K.media + id, Object.assign({ mime: (m.mime || blob.type || ''), data: data, ts: Date.now() }, m));
     return id;
   }
   async function getMedia(id) {
@@ -333,11 +366,20 @@
       src = await decodeImage(file);
     } catch (e) {
       var heic = /heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(name);
-      if (!heic) throw new Error('not-image');
-      var h2a = await loadHeic();
-      var out = await h2a({ blob: file, toType: 'image/jpeg', quality: 0.9 });
-      var conv = Array.isArray(out) ? out[0] : out;
-      src = await decodeImage(conv);
+      if (heic) {
+        try {
+          var h2a = await loadHeic();
+          var out = await h2a({ blob: file, toType: 'image/jpeg', quality: 0.9 });
+          var conv = Array.isArray(out) ? out[0] : out;
+          src = await decodeImage(conv);
+        } catch (e2) { src = null; }
+      }
+      if (!src) {
+        // last resort: keep the original bytes, never refuse a file the browser picked as an image
+        var looksImage = /^image\//i.test(file.type || '') || /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i.test(name);
+        if (!looksImage) throw new Error('not-image');
+        return { blob: file, w: 0, h: 0, mime: file.type || 'image/jpeg', original: true };
+      }
     }
     var w = src.width || src.naturalWidth || 0;
     var h = src.height || src.naturalHeight || 0;
@@ -1205,12 +1247,6 @@
         var a = await prepareImage(files[0], 400);
         var aid = await putMedia(a.blob, { w: a.w, h: a.h, mime: a.mime });
         upsertMe(null);
-    if (!Array.isArray(res[4]) || !res[4].length) {
-      setTimeout(async function () {
-        var r = await L.kvGetStrict(K.members);
-        if (r.ok && Array.isArray(r.value) && r.value.length) { S.members = r.value; store.set('membersCache', r.value); renderHome(); L.renderChat(); }
-      }, 2000);
-    }
         var mineM = S.members.filter(function (x) { return x.id === S.me.id; })[0];
         if (mineM) { mineM.avatar = aid; saveMembers(); }
         closeSheet(); renderHome(); L.renderChat(); toast('صورتك اتغيرت 🤍');
@@ -1228,7 +1264,13 @@
         var id2 = await putMedia(o2.blob, { w: o2.w, h: o2.h, mime: o2.mime });
         albumAddSheet(id2);
       }
-    } catch (e) { toast(e && e.message === 'not-image' ? 'الملف ده مش صورة' : 'مش عارف أقرا الصورة دي، جرّب صورة تانية'); }
+    } catch (e) {
+      var code = (e && e.message) || String(e);
+      try { console.error('UPLOAD_FAIL', code, e && e.stack, 'mode=' + mode, 'type=' + (files[0] && files[0].type), 'size=' + (files[0] && files[0].size)); } catch (_) {}
+      if (code === 'not-image') toast('الملف ده مش صورة');
+      else if (code === 'too-big') toast('الصورة كبيرة أوي — جرّب صورة أصغر شوية');
+      else toast('حصلت مشكلة في الصورة (' + code.slice(0, 40) + ') — جرّب تاني');
+    }
   }
 
   /* ---------- theme ---------- */
