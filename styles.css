@@ -433,3 +433,8 @@ html[data-theme="night"]{
 .st-foot{padding:10px 18px;font-size:12px;opacity:.8;text-align:center}
 .st-nav{display:flex;justify-content:space-between;padding:0 12px 18px}
 .st-nav button{background:rgba(255,255,255,.12);border:none;color:#fff;font-size:26px;width:46px;height:46px;border-radius:50%}
+.st-top-actions{display:flex;gap:10px;align-items:center}
+.st-del{background:none;border:none;color:#fff;font-size:18px}
+.st-views{cursor:pointer;text-decoration:underline dotted}
+.who-saw{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.who-saw span{background:var(--surface-2);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600}
