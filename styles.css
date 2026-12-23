@@ -438,3 +438,13 @@ html[data-theme="night"]{
 .st-views{cursor:pointer;text-decoration:underline dotted}
 .who-saw{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .who-saw span{background:var(--surface-2);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600}
+.notif-badge{position:absolute;top:-2px;inset-inline-end:-2px;background:#C62828;color:#fff;border-radius:999px;font-size:10px;min-width:16px;padding:1px 4px;text-align:center;font-weight:800}
+.icon-btn{position:relative}
+.nf-list{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:60vh;overflow-y:auto}
+.nf-row{display:flex;gap:10px;align-items:flex-start;background:var(--surface-2);border-radius:12px;padding:10px 12px;cursor:pointer}
+.nf-row.un{border-inline-start:3px solid var(--accent)}
+.nf-ic{font-size:18px;line-height:1.2}
+.nf-txt{flex:1;min-width:0}
+.nf-txt b{display:block;font-size:13px}
+.nf-txt span{font-size:12px;color:var(--muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nf-time{font-size:11px;color:var(--muted)}
