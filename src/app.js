@@ -246,8 +246,10 @@
       S.online.set(p.id, { name: p.name, ts: Date.now() });
       if (L.renderPresence) L.renderPresence(); if (L.renderHome) L.renderHome();
     } else if (p.t === 'status' && Array.isArray(p.list)) {
+      var beforeIds = (S.status || []).map(function (s) { return s.id; });
       S.status = p.list;
       if (L.renderStatus) L.renderStatus();
+      if (L.noteNewStatus) p.list.forEach(function (s) { if (beforeIds.indexOf(s.id) < 0) L.noteNewStatus(s); });
     } else if (p.t === 'photo' && p.list) {
       S.photos = p.list; renderHome();
     }
