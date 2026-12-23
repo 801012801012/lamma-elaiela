@@ -1,19 +1,21 @@
 # لمة العيلة — الملفات المصدرية
 
-الموقع المنشور هو ناتج البناء (index.html + app.js المدمج + styles.css + icons/) في جذر الريبو.
+الموقع المنشور هو ناتج البناء في جذر الريبو: `index.html`, `app.js` (المدمج), `styles.css`, `manifest.webmanifest`, `icon.svg`, `icons/`, `vendor/`.
 
 ## البناء والنشر
-1. `cp .env.example .env` واملأ `BUCKET` و`TOPIC`.
-2. `./build.sh` → ينتج مجلد `site/` (يدمج app.js + app2.js ويستبدل `__BUCKET__` و`__TOPIC__`).
-3. `./push.sh` → يرفع ملفات `site/` على GitHub Pages عبر Contents API (يقرأ التوكن من ملف vault، مش من الكود).
-   لا تستخدم `git push` من الشل.
-4. GitHub Pages بياخد 1–3 دقايق لحد ما يخدم النسخة الجديدة. غيّر `?v=` في index.html عند كل نشر.
+1. `cp src/.env.example src/.env` (القيم الافتراضية شغالة — BUCKET وTOPIC عامّين أصلاً لأنهم في app.js المنشور).
+2. `./src/build.sh` → يبني من **src/** إلى `site/`، يدمج `app.js` + `app2.js`، يستبدل `__BUCKET__` و`__TOPIC__`، وينسخ `icons/` و`vendor/`. السكربت بيفشل بصوت عالي لو أي ملف ناقص أو لو فيه placeholder متبقي أو خطأ صياغة — مش بيطلع ملف قديم أبدًا.
+3. `./src/push.sh "رسالة الـ commit"` → يرفع كل ملفات `site/` (بما فيها `vendor/`) عبر GitHub Contents API بالتوكن من الـ vault. ممنوع `git push` من الشل.
+4. غيّر `?v=` في `src/index.html` عند كل نشر، واستنى ١–٣ دقايق، واتأكد بـ `?cb=` عشوائي.
+
+## نسخة الاختبار
+`./src/build-test.sh` → `site-test/` بمفاتيح `tst-fam-*` وتوبك `lamma-test-topic-01` منفصل. امسح مفاتيح `tst-*` من kvdb بعد التجربة.
 
 ## الملفات
 - `app.js` — النواة: التخزين، MQTT اللحظي، رسم الشات، الصور، التسجيل.
-- `app2.js` — الشاشات: البيت، الذاكرة، المناسبات، الألبومات، المفاجآت، الاستيكرات، الإعدادات، الدخول، المجموعات، المشرف، الحالات، الخاص.
-- `index.html`, `styles.css`, `manifest.webmanifest`, `icon.svg`
-- `supabase/` — خطة وschema ونقل البيانات لـ Supabase (لسه مش منفّذ).
+- `app2.js` — الشاشات: البيت، الذاكرة، المناسبات، الألبومات، المفاجآت، الاستيكرات، الإعدادات، الدخول، المجموعات، المشرف، الحالات، الخاص، الإشعارات.
+- `vendor/mqtt.min.js` — mqtt.js (browser build) للّحظي. لازم يكون موجود وإلا الموقع بيرجع لـ polling كل ١٢ ثانية.
+- `schema.sql` / `migrate.py` / `PLAN.md` — خطة النقل لـ Supabase (لسه مش منفّذ).
 
 ## ملاحظات
 - المخزن الحالي kvdb مكشوف (بدون تصريح) — نقل Supabase مطلوب للخصوصية.
