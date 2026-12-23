@@ -246,8 +246,10 @@
       S.online.set(p.id, { name: p.name, ts: Date.now() });
       if (L.renderPresence) L.renderPresence(); if (L.renderHome) L.renderHome();
     } else if (p.t === 'status' && Array.isArray(p.list)) {
+      var beforeIds = (S.status || []).map(function (s) { return s.id; });
       S.status = p.list;
       if (L.renderStatus) L.renderStatus();
+      if (L.noteNewStatus) p.list.forEach(function (s) { if (beforeIds.indexOf(s.id) < 0) L.noteNewStatus(s); });
     } else if (p.t === 'photo' && p.list) {
       S.photos = p.list; renderHome();
     }
@@ -1672,6 +1674,8 @@
   function wire() {
     $$('.tab').forEach(function (t) { t.onclick = function () { setView(t.dataset.goto); }; });
     $('#themeBtn').onclick = toggleTheme;
+    if ($('#notifBtn')) $('#notifBtn').onclick = notifSheet;
+    renderNotifBadge();
     $('#settingsBtn').onclick = settingsSheet;
     $('#statusBtn').onclick = statusSheet;
     $('#addOccBtn').onclick = occasionSheet;
@@ -2050,10 +2054,12 @@
 
   /* ---------- incoming notification (mute aware) ---------- */
   function onIncoming(m) {
-    var g = m.g || 'all';
+    var g = chatKeyOf(m);
     renderGroupBadges();
     renderChatsListIfOpen();
     if (isMuted(g)) return;
+    var gname = g === 'all' ? 'العيلة' : (g.indexOf('dm:') === 0 ? ((memberById(g.slice(3)) || {}).name || 'خاص') : ((groupOf(g) || {}).name || 'جروب'));
+    pushNotif({ icon: g.indexOf('dm:') === 0 ? '✉️' : '💬', title: (m.name || 'حد') + ' · ' + gname, body: String(previewOf(m)).slice(0, 80), chat: g });
     if (S.view === 'chat' && (S.curGroup || 'all') === g && !document.hidden) { markRead(g); return; }
     var gname = g === 'all' ? 'العيلة' : ((groupOf(g) || {}).name || 'جروب');
     toast((m.name || 'حد') + ' في ' + gname + ': ' + String(previewOf(m)).slice(0, 60));
@@ -2169,13 +2175,54 @@
     renderStatus();
   }
 
+  function noteNewStatus(s) {
+    if (!s || s.by === S.me.id) return;
+    if ((S.status || []).some(function (x) { return x.id === s.id; })) return;
+    pushNotif({ icon: '📸', title: (s.name || 'حد') + ' نشر حالة', body: (s.text || 'صورة').slice(0, 60), chat: null });
+  }
+
   async function loadStatus() {
     try { var st = await kvGet(K.status, []); if (Array.isArray(st)) { S.status = st; renderStatus(); } } catch (e) {}
   }
 
+
+  /* ---------- in-app notifications ---------- */
+  function notifs() { return store.get('notifs', []) || []; }
+  function saveNotifs(list) { store.set('notifs', list.slice(-60)); renderNotifBadge(); }
+  function pushNotif(n) {
+    var list = notifs();
+    list.push(Object.assign({ ts: Date.now(), read: false }, n));
+    saveNotifs(list);
+  }
+  function renderNotifBadge() {
+    var b = $('#notifBadge'); if (!b) return;
+    var un = notifs().filter(function (n) { return !n.read; }).length;
+    b.textContent = arNum(un); b.hidden = !un;
+  }
+  function notifSheet() {
+    var list = notifs().slice().reverse();
+    openSheet('<h2>الإشعارات</h2><p class="sub">آخر اللي حصل في البيت</p>' +
+      (list.length ? '<div class="nf-list">' + list.map(function (n, i) {
+        return '<div class="nf-row' + (n.read ? '' : ' un') + '" data-nf="' + i + '">' +
+          '<span class="nf-ic">' + (n.icon || '💬') + '</span>' +
+          '<span class="nf-txt"><b>' + esc(n.title || '') + '</b><span>' + esc(n.body || '') + '</span></span>' +
+          '<span class="nf-time">' + fmtTime(n.ts) + '</span></div>';
+      }).join('') + '</div>' : '<p class="sub">مفيش إشعارات لسه</p>'));
+    $$('#sheetBody [data-nf]').forEach(function (row) {
+      row.onclick = function () {
+        var n = list[+row.dataset.nf];
+        var all = notifs().map(function (x) { return Object.assign({}, x, { read: true }); });
+        saveNotifs(all);
+        if (n && n.chat) { S.curGroup = n.chat; S.search = ''; closeSheet(); renderGroups(); L.renderChat(true); markRead(n.chat); setView('chat'); }
+        else closeSheet();
+      };
+    });
+    saveNotifs(notifs().map(function (x) { return Object.assign({}, x, { read: true }); }));
+  }
+
   L.renderSurprises = renderSurprises; L.renderAlbum = renderAlbum; L.setView = setView; L.markTab = markTab;
   L.refreshTheme = refreshTheme; L.refreshAdmin = refreshAdmin; L.familyThemeSheet = familyThemeSheet;
-  L.renderTyping = renderTyping; L.renderStatus = renderStatus; L.loadStatus = loadStatus; L.onIncoming = onIncoming; L.markRead = markRead; L.renderGroupBadges = renderGroupBadges; L.msgMenu = msgMenu;
+  L.renderTyping = renderTyping; L.pushNotif = pushNotif; L.noteNewStatus = noteNewStatus; L.renderNotifBadge = renderNotifBadge; L.renderStatus = renderStatus; L.loadStatus = loadStatus; L.onIncoming = onIncoming; L.markRead = markRead; L.renderGroupBadges = renderGroupBadges; L.msgMenu = msgMenu;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
