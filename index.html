@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#123A6B">
 <title>لمة العيلة</title>
 <meta name="description" content="بيت العيلة الرقمي: شات فوري، ذكريات، مناسبات، ستيكرات وصندوق مفاجآت.">
-<link rel="manifest" href="manifest.webmanifest?v=20261222q">
+<link rel="manifest" href="manifest.webmanifest?v=20261222r">
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180">
@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Almarai:wght@700;800&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261222q">
+<link rel="stylesheet" href="styles.css?v=20261222r">
 </head>
 <body>
 
@@ -41,6 +41,7 @@
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 16.5L21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8 6.2 20.9l1.1-6.5L2.6 9.8l6.5-.9z" fill="currentColor"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M12 3a5 5 0 0 0-5 5v3.2L5.6 15h12.8L17 11.2V8a5 5 0 0 0-5-5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 18a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 </svg>
 
 <header class="topbar">
@@ -52,6 +53,7 @@
     </div>
   </div>
   <div class="top-actions">
+    <button class="icon-btn" id="notifBtn" type="button" aria-label="الإشعارات"><svg class="ic"><use href="#i-bell"/></svg><span class="notif-badge" id="notifBadge" hidden>0</span></button>
     <button class="icon-btn" id="themeBtn" type="button" aria-label="تبديل الوضع"><svg class="ic"><use href="#i-moon"/></svg></button>
     <button class="icon-btn" id="settingsBtn" type="button" aria-label="الإعدادات"><svg class="ic"><use href="#i-gear"/></svg></button>
   </div>
@@ -196,6 +198,6 @@
 <input type="file" id="filePicker" accept="image/*" hidden>
 
 <script src="vendor/mqtt.min.js"></script>
-<script src="app.js?v=20261222q"></script>
+<script src="app.js?v=20261222r"></script>
 </body>
 </html>
